@@ -1453,7 +1453,7 @@
 
   .mg-overlay{
     position:fixed; inset:0; background:rgba(20,19,17,.45); backdrop-filter:blur(2px);
-    z-index:88; display:none;
+    z-index:160; display:none;
   }
   .mg-overlay.open{display:block; animation:mgOverlayIn 200ms ease-out;}
   @keyframes mgOverlayIn{from{opacity:0;}to{opacity:1;}}
@@ -1470,7 +1470,7 @@
   .mg-modal{
     position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
     width:min(440px, calc(100vw - 32px)); max-height:88vh; overflow-y:auto;
-    background:#fff; border-radius:16px; padding:24px; z-index:89; display:none;
+    background:#fff; border-radius:16px; padding:24px; z-index:161; display:none;
     box-shadow:0 24px 60px rgba(20,19,17,.28);
   }
   .mg-modal.wide{width:min(620px, calc(100vw - 32px));}
@@ -2007,7 +2007,7 @@
     position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);
     background:var(--text-hi);color:#fff;font-size:13px;font-weight:500;
     padding:11px 18px;border-radius:999px;box-shadow:var(--shadow-lg);
-    opacity:0;pointer-events:none;transition:opacity .25s ease, transform .25s ease;z-index:60;
+    opacity:0;pointer-events:none;transition:opacity .25s ease, transform .25s ease;z-index:600;
   }
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
 
@@ -10533,7 +10533,7 @@
 
     return {
       webId: r.id, barberId: r.barberId || null, localId: r.localId || null, col, fecha: r.fecha,
-      client: r.client || 'Cliente web',
+      client: r.client || 'Cliente web', clienteId: r.clienteId || null,
       service: r.svc,
       price: '$' + precioMostrado.toLocaleString('es-CL'),
       precioOriginal: Number(r.price) || 0,
@@ -12147,7 +12147,8 @@
     const avisarCliente = document.getElementById('nrAvisar').checked;
 
     try{
-      await functions.httpsCallable('crearReservaLocal')({
+      const enviarReserva = (extra)=> functions.httpsCallable('crearReservaLocal')({
+        ...extra,
         fecha, client: nombre, phone: nrSeleccion.clienteTelefono, email: nrSeleccion.clienteEmail,
         pay: 'Efectivo en local', notaAdmin: notaInterna, notaCliente,
         clienteId: nrSeleccion.clienteId, etiqueta: nrSeleccion.estado,
@@ -12158,9 +12159,18 @@
           label: fmtFecha(fecha) + ' · ' + String(h).padStart(2,'0')+':'+String(m).padStart(2,'0'),
         }],
       });
+      try{ await enviarReserva(); }
+      catch(e){
+        // «Exigir abono»: solo ADMIN puede autorizar, expresamente, una reserva sin abono (el servidor lo vuelve a verificar).
+        if(!(e.details && e.details.codigo === 'abono_requerido' && e.details.puedeAutorizar)) throw e;
+        const ok = await mgConfirm('Este cliente requiere abono para reservar. ¿Quieres autorizar esta reserva sin abono?', { titulo: 'Requiere abono', textoConfirmar: 'Autorizar sin abono' });
+        if(!ok){ btn.disabled = false; btn.textContent = 'Agendar'; return; }
+        await enviarReserva({ autorizarSinAbono: true });
+      }
     }catch(e){
       btn.disabled = false; btn.textContent = 'Agendar';
-      showToast('No se pudo guardar: ' + (e.message || 'Ese horario ya no está disponible.'));
+      // El aviso va en una ventana al frente: el mensaje flotante queda detrás de «Nueva Reserva» y no se podía leer la razón.
+      mgAlert(e.message || 'Ese horario ya no está disponible.', { titulo: 'No se pudo agendar' });
       return;
     }
 
@@ -27896,6 +27906,7 @@
       <p style="font-size:12.5px;color:#57565f;margin-bottom:10px;">
         📞 ${escapeHTML(a.phone || 'Sin teléfono')}${a.email ? ' · ✉ ' + escapeHTML(a.email) : ''}
       </p>
+      <div class="cu-box" id="fichaAbono" style="margin:0 0 14px;"><p class="cu-box-note" style="margin:0;">Consultando abono…</p></div>
       <button class="mg-btn ghost" id="fichaVerFotos" style="margin-bottom:14px;">📷 Ver / subir fotos de cortes</button>
       <h4 style="font-size:13px;font-weight:600;margin:14px 0 8px;">Historial (${reservas.length})</h4>
       <div style="display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto;">
@@ -27903,6 +27914,106 @@
       </div>
     `;
     document.getElementById('fichaVerFotos').addEventListener('click', ()=> abrirFotosCliente(a.client));
+    abonoPintarFicha(a);
+  }
+
+  /* ---------- «Exigir abono para reservar» (8-dic) ----------
+     La marca vive en la ficha (clientes/{id}.exigirAbono). Se reconoce al cliente igual que en el servidor (abonoCliente.js): ficha, teléfono o correo.
+     La activa y desactiva SOLO ADMIN (lo hacen cumplir las reglas de Firestore); Recepción la ve. */
+  const abonoClave = (t)=>{   // misma regla que abonoCliente.js
+    let d = String(t||'').replace(/\D/g,'').replace(/^00/,'');
+    if(d.length === 12 && d.startsWith('056')) d = d.slice(3);
+    else if(d.length === 11 && d.startsWith('56')) d = d.slice(2);
+    else if(d.length === 10 && d.startsWith('09')) d = d.slice(1);
+    return (d.length < 8 || d.length > 15 || /^(\d)\1+$/.test(d) || /^9(0{8}|1{8}|9{8})$/.test(d) || ['123456789','987654321','012345678','912345678','12345678','87654321'].includes(d)) ? '' : d;
+  };
+  const abonoCorreo = (e)=>{ const c = String(e||'').trim().toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) ? c : ''; };
+  const abonoNombre = (c)=> ((c.nombre||'') + ' ' + (c.apellido||'')).trim();
+  /** ¿Es la misma persona por el nombre? (primer nombre igual o abreviado; sin nombre = no se descarta) */
+  const abonoMismoNombre = (a, b)=>{
+    const x = clNorm(a).split(' ')[0] || '', y = clNorm(b).split(' ')[0] || '';
+    return !x || !y || x === y || (x.length >= 3 && y.length >= 3 && (x.startsWith(y) || y.startsWith(x)));
+  };
+  /** Fichas marcadas por las que el servidor pediría abono a quien reserve con estos datos. */
+  async function abonoMarcadas(a){
+    const q = await db.collection('clientes').where('exigirAbono','==',true).get();
+    const tel = abonoClave(a.phone), mail = abonoCorreo(a.email);
+    return q.docs.map(d=> ({ ...d.data(), id: d.id })).filter(c=> (a.clienteId && c.id === a.clienteId)
+      || (!!tel && [c.telefono, c.telefonoDigitos, c.abonoTelefono].some(t=> abonoClave(t) === tel))
+      || (!!mail && [c.email, c.emailLower, c.abonoCorreo].some(m=> abonoCorreo(m) === mail)));
+  }
+  /** Fichas con el mismo teléfono o correo, separadas en las de ESTA persona (`propias`) y las de otras (`ajenas`).
+      Solo se marcan las propias: la ficha elegida, o las del mismo teléfono (o, si no hay, correo) con el mismo nombre. */
+  async function abonoFichasDe(a){
+    const col = db.collection('clientes');
+    const nueve = abonoClave(a.phone), mail = String(a.email||'').trim();
+    const porTel = [], porCorreo = [];
+    if(nueve){
+      porTel.push(col.where('telefonoDigitos','in',[...new Set([nueve, '56'+nueve])]).get());
+      porTel.push(col.where('telefono','in',[...new Set([String(a.phone).trim(), nueve, '56'+nueve, '+56'+nueve])]).get());
+    }
+    if(mail){
+      porCorreo.push(col.where('emailLower','==', mail.toLowerCase()).get());
+      porCorreo.push(col.where('email','==', mail).get());
+    }
+    const juntar = async (qs)=> new Map((await Promise.all(qs)).flatMap(q=> q.docs).map(d=> [d.id, { ...d.data(), id: d.id }]));
+    const [tel, correo] = await Promise.all([juntar(porTel), juntar(porCorreo)]);
+    const propias = new Set();
+    if(a.clienteId && (await col.doc(a.clienteId).get()).exists) propias.add(a.clienteId);
+    tel.forEach(c=>{ if(abonoMismoNombre(abonoNombre(c), a.client)) propias.add(c.id); });
+    if(!propias.size) correo.forEach(c=>{ if(abonoMismoNombre(abonoNombre(c), a.client)) propias.add(c.id); });
+    const ajenas = [...new Map([...tel, ...correo]).values()].filter(c=> !propias.has(c.id) && !abonoMismoNombre(abonoNombre(c), a.client));
+    return { propias: [...propias], ajenas };
+  }
+  async function abonoGuardar(a, activar){
+    const marca = { exigirAbono: activar, exigirAbonoPor: (auth.currentUser && auth.currentUser.uid) || '', exigirAbonoEn: new Date().toISOString(),
+      abonoTelefono: activar ? abonoClave(a.phone) : '', abonoCorreo: activar ? abonoCorreo(a.email) : '' };
+    const col = db.collection('clientes');
+    const ids = activar ? (await abonoFichasDe(a)).propias : (await abonoMarcadas(a)).map(c=> c.id);
+    const lote = db.batch();
+    if(activar && !ids.length){   // todavía sin ficha: se crea con los datos de la reserva
+      const partes = String(a.client||'').trim().split(/\s+/);
+      const datos = { nombre: partes.shift() || '', apellido: partes.join(' '), telefono: a.phone || '', email: a.email || '', rut: '' };
+      const ref = col.doc();
+      lote.set(ref, { id: ref.id, ...datos, ...clDerivados(datos), ...marca, createdAt: new Date().toISOString() });
+    }
+    ids.forEach(id=> lote.set(col.doc(id), marca, { merge: true }));
+    await lote.commit();
+  }
+  async function abonoPintarFicha(a){
+    const caja = document.getElementById('fichaAbono');
+    if(!caja) return;
+    const nota = (t)=> `<p class="cu-box-note" style="margin:6px 0 0;">${escapeHTML(t)}</p>`;
+    const esAdmin = userRole === 'ADMIN';
+    if(!abonoClave(a.phone) && !abonoCorreo(a.email) && !a.clienteId){
+      caja.innerHTML = nota('Para exigir abono, esta reserva necesita el teléfono o el correo del cliente.');
+      return;
+    }
+    let activo, marcadas, ajenas = [];
+    try{
+      marcadas = await abonoMarcadas(a); activo = marcadas.length > 0;
+      if(esAdmin) ajenas = (await abonoFichasDe(a)).ajenas;
+    }catch(e){ caja.innerHTML = nota('No se pudo consultar si este cliente requiere abono.'); return; }
+    if(!caja.isConnected) return;   // mientras tanto se abrió otra ficha
+    let aviso = '';
+    if(esAdmin && ajenas.length) aviso = nota(`Ojo: este teléfono o correo también está en ${ajenas.length === 1 ? 'otra ficha' : 'otras ' + ajenas.length + ' fichas'} (${ajenas.slice(0,3).map(abonoNombre).join(', ')}${ajenas.length > 3 ? '…' : ''}). Con el interruptor activado, a quien reserve usando ese dato también se le pedirá abono.`);
+    const otrosMarcados = marcadas.filter(c=> c.id !== a.clienteId && !abonoMismoNombre(abonoNombre(c), a.client));
+    if(esAdmin && otrosMarcados.length) aviso += nota(`Al desactivarlo también se quita a: ${otrosMarcados.map(abonoNombre).join(', ')}.`);
+    caja.innerHTML = `<label class="cu-tgl"><span class="mg-sw"><input type="checkbox" id="fichaAbonoSw"${activo ? ' checked' : ''}${esAdmin ? '' : ' disabled'}><span class="mg-sw-track"></span></span> Exigir abono para reservar</label>`
+      + nota(esAdmin
+        ? (activo ? 'Activado: en la página y por WhatsApp debe pagar el abono para confirmar. En el tótem reserva como siempre.' : 'Desactivado: reserva igual que los demás clientes.')
+        : (activo ? 'Este cliente requiere abono. Solo un administrador puede cambiarlo.' : 'Este cliente no requiere abono. Solo un administrador puede cambiarlo.'))
+      + aviso;
+    const sw = caja.querySelector('#fichaAbonoSw');
+    if(!esAdmin) return;
+    sw.addEventListener('change', async ()=>{
+      const activar = sw.checked; sw.disabled = true;
+      try{
+        await abonoGuardar(a, activar);
+        showToast(activar ? 'Se exigirá abono a este cliente' : 'Este cliente vuelve a reservar sin condición');
+      }catch(e){ showToast('No se pudo guardar: ' + (e.message || 'inténtalo de nuevo')); }
+      if(caja.isConnected) abonoPintarFicha(a);
+    });
   }
 
   /* ---------- Clientes: base de datos con carga paginada server-side ----------
@@ -28131,7 +28242,7 @@
       const ver = tr.querySelector('[data-ver]');
       const ed  = tr.querySelector('[data-editar]');
       const bo  = tr.querySelector('[data-borrar]');
-      if(ver) ver.addEventListener('click', ()=> abrirFichaCliente({ client: nombre, phone: c.telefono, email: c.email }));
+      if(ver) ver.addEventListener('click', ()=> abrirFichaCliente({ client: nombre, phone: c.telefono, email: c.email, clienteId: c.id }));
       if(ed)  ed.addEventListener('click', ()=> clEditar(c.id));
       if(bo)  bo.addEventListener('click', ()=> clBorrar(c.id));
     });
