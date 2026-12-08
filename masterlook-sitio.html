@@ -4356,6 +4356,10 @@
                 <div class="pay-opt" id="dpModoSinAnticipoBtn" data-modo="sin_anticipo">Reservar sin anticipo</div>
               </div>
 
+              <div class="dp-pay-card" id="dpAbonoAviso" style="display:none;" role="alert">
+                <div><b>Para confirmar tu reserva debes realizar un abono</b></div>
+              </div>
+
               <div class="dp-pay-card" id="dpAnticipoCard">
                 <div class="dp-pay-logo">webpay<span>plus</span></div>
                 <div>
@@ -5513,6 +5517,10 @@
   const nameInput = document.getElementById('cName');
   const phoneInput = document.getElementById('cPhone');
   const emailInputReserva = document.getElementById('cEmail');
+  [phoneInput, emailInputReserva].forEach(el=> el && el.addEventListener('input', ()=>{
+    if(state.exigeAbono !== true) return;
+    state.exigeAbono = false; actualizarDisponibilidadModoReserva();
+  }));
   [nameInput, phoneInput, emailInputReserva].forEach(inp=> inp.addEventListener('input', checkConfirmar));
   // El correo es obligatorio de verdad (la página ya lo dice: "te
   // enviaremos la confirmación de tu reserva y los detalles del pago") --
@@ -6374,6 +6382,14 @@
             }),
           });
           const res = await jsonSeguro(resp);
+          if(!resp.ok && res.codigo === 'abono_requerido'){
+            // No se creó ninguna reserva: se muestra el pago con Webpay y el cliente decide continuar.
+            state.exigeAbono = true;
+            pagoEnCurso = false; pagoServicioRedirigiendo(false);
+            actualizarDisponibilidadModoReserva();
+            toast(res.error);
+            return;
+          }
           if(!resp.ok) throw new Error(res.error || 'No se pudo reservar. Intenta de nuevo.');
           try{ window.MLMeta && MLMeta.reservaConfirmadaSinAnticipo({ ids: res.bookingIds, servicios: state.servicios }); }catch(_){}
           try{ window.MLGoogle && MLGoogle.reservaSinAnticipo({ ids: res.bookingIds, servicios: state.servicios, citas }); }catch(_){}
@@ -6480,6 +6496,7 @@
     state.fecha=null; state.startMin=null;
     rvOcultarHoyDeLista=false;
     state.upsellCatalogo=[]; state.upsellSeleccion=[];
+    state.exigeAbono=false;
     if(typeof cambiarModo === 'function') cambiarModo('servicio');
     pintarElegidos(); marcarTarjetas();
     document.querySelectorAll('.svc-opt, .barber-opt, .slot, .pay-opt').forEach(x=>x.classList.remove('selected'));
@@ -7622,6 +7639,14 @@
         }),
       });
       const res = await jsonSeguro(resp);
+      if(!resp.ok && res.codigo === 'abono_requerido'){
+        chatReservaIaEnCurso = false;
+        propuesta.exigeAbono = true;   // un «sí» u «ok» escrito ya va al pago, no repite el rechazo
+        const abono = Number(propuesta.anticipoClp) > 0 ? Number(propuesta.anticipoClp) : Math.min(5000, Number(propuesta.precioClp) || 5000);
+        msg.textContent = `${res.error} El abono es de $${abono.toLocaleString('es-CL')}.`;
+        chatChips([{ label:'Pagar abono con Webpay', accion: ()=> chatConfirmarYPagarIA(propuesta) }]);
+        return;
+      }
       if(!resp.ok) throw new Error(res.error || 'No se pudo reservar. Intenta de nuevo.');
       try{ window.MLMeta && MLMeta.reservaConfirmadaSinAnticipo({ ids: res.bookingIds, servicios: [propuesta.servicioNombre] }); }catch(_){}
       try{ window.MLGoogle && MLGoogle.reservaSinAnticipo({ ids: res.bookingIds, servicios: [propuesta.servicioNombre], citas: [{ servicio: propuesta.servicioNombre, precio: propuesta.precioClp, min: startMin, minutos: propuesta.duracionMin }] }); }catch(_){}
@@ -7924,7 +7949,7 @@
     // re-verifica la disponibilidad al crear la reserva.
     if(chatPropuestaPendiente && CHAT_CONFIRMA_REGEX.test(textoOriginal.trim())){
       const prop = chatPropuestaPendiente;
-      if(reservasSinAnticipoActiva()) chatConfirmarSinAnticipoIA(prop);
+      if(reservasSinAnticipoActiva() && !prop.exigeAbono) chatConfirmarSinAnticipoIA(prop);
       else chatConfirmarYPagarIA(prop);
       return;
     }
@@ -10980,9 +11005,12 @@
    *  dueña activa/desactiva un interruptor mientras el cliente ya estaba
    *  en el paso 4). */
   function actualizarDisponibilidadModoReserva(){
-    const anticipoOk = reservasConAnticipoWebpayActiva();
-    const sinAnticipoOk = reservasSinAnticipoActiva();
+    // «Exigir abono» (8-dic): lo decide el SERVIDOR al intentar confirmar (`abono_requerido`). Desde ahí este cliente solo ve el pago con Webpay,
+    // aunque los anticipos generales estén desactivados.
+    const anticipoOk = state.exigeAbono === true || reservasConAnticipoWebpayActiva();
+    const sinAnticipoOk = state.exigeAbono !== true && reservasSinAnticipoActiva();
     const bloqueado = !anticipoOk && !sinAnticipoOk;
+    document.getElementById('dpAbonoAviso').style.display = state.exigeAbono === true ? '' : 'none';
 
     document.getElementById('dpBloqueado').style.display = bloqueado ? '' : 'none';
     // Selector de modalidad ELIMINADO de la interfaz (pedido explícito de
@@ -11047,7 +11075,14 @@
     // se usa el anticipo por defecto -- igual que antes.
     for(const c of citas){
       const svc = c.servicioId ? (catalog.services || []).find(s=> s.id === c.servicioId) : null;
-      total += (svc && typeof svc.anticipo === 'number') ? svc.anticipo : ANTICIPO_POR_DEFECTO_UI;
+      let a = (svc && typeof svc.anticipo === 'number') ? svc.anticipo : ANTICIPO_POR_DEFECTO_UI;
+      // Mismo criterio que el servidor (webpay.js) para quien debe abonar: un servicio sin importe usa el abono por defecto, sin pasar su precio.
+      if(state.exigeAbono === true && !(a > 0)){ const p = Number(svc && svc.priceClp) || 0; a = p > 0 ? Math.min(ANTICIPO_POR_DEFECTO_UI, p) : ANTICIPO_POR_DEFECTO_UI; }
+      total += a;
+    }
+    // Webpay con total $0 solo puede cobrarse a quien debe abonar (el servidor usa el abono por defecto): se muestra ese monto, nunca $0.
+    if(state.modoReserva === 'webpay' && total <= 0){
+      total = citas.reduce((s,c)=>{ const svc = (catalog.services || []).find(x=> x.id === c.servicioId); const p = Number(svc && svc.priceClp) || 0; return s + (p > 0 ? Math.min(ANTICIPO_POR_DEFECTO_UI, p) : ANTICIPO_POR_DEFECTO_UI); }, 0);
     }
     // En modo "sin anticipo" el monto de anticipo mostrado es SIEMPRE $0 --
     // el servidor (crearReservaSinAnticipo) tampoco cobra nada por este
@@ -11154,7 +11189,7 @@
       btn.textContent = 'Continuar';
       btn.disabled = !state.barber;
       btn.onclick = ()=>{ goToStep(4); prefillBooking(); };
-    } else if(!reservasConAnticipoWebpayActiva() && !reservasSinAnticipoActiva()){
+    } else if(state.exigeAbono !== true && !reservasConAnticipoWebpayActiva() && !reservasSinAnticipoActiva()){
       // Ambos interruptores desactivados -- nunca se deja al cliente
       // llegar a un botón sin salida (ver actualizarDisponibilidadModoReserva).
       svcTxt.textContent = 'Reservas no disponibles';
