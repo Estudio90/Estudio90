@@ -42,6 +42,10 @@
 <script src="config-comun.js"></script>
 <script src="tiempo-santiago.js"></script>
 <script src="masterlook-nav-comun.js"></script>
+<script src="masterlook-telefono.js"></script>
+<script>/* Si masterlook-telefono.js no cargara, los campos siguen funcionando como antes (sin selector). */
+window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i) i.value=''; }, poner:function(i,v){ if(i) i.value=v||''; }, valor:function(i){ return i ? i.value.trim() : ''; }, valido:function(){ return true; }, analizar:function(){ return { e164:'' }; }, paraWhatsApp:function(t){ return String(t||'').replace(/[^0-9]/g,''); }, MENSAJE:'' };
+</script>
 <!-- Generador de PDF para la cartola de comisiones (Comisiones > Comisiones barberos) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
@@ -1487,7 +1491,7 @@
   /* mgConfirm()/mgPrompt() se pueden abrir ENCIMA de otro .mg-modal ya abierto
      (p.ej. "Descartar cambios" sobre Nueva Reserva). Necesitan quedar arriba
      sin depender del orden en el DOM -- ver cerrarModales() en el JS. */
-  #modalMgConfirm, #modalMgPrompt{ z-index:189; }
+  #modalMgConfirm, #modalMgPrompt, #modalFono{ z-index:189; }   /* se abren sobre la ficha de la reserva (z 150) */
   /* La galería de fotos del servicio se abre ENCIMA del modal "Configuración"
      (mismo caso que mgConfirm/mgPrompt arriba) -- sin este z-index quedaría
      tapada por "Configuración", que aparece después en el DOM. */
@@ -6579,6 +6583,19 @@
 
 <!-- Entrada de texto genérica -- reemplaza prompt() nativo. Un solo modal
      reusado por mgPrompt(), ver JS. -->
+<div class="mg-modal" id="modalFono">
+  <div class="mg-head">
+    <h3>Teléfono de esta reserva</h3>
+    <button class="mg-close" data-close>✕</button>
+  </div>
+  <p class="mg-note" style="margin-bottom:10px;">Se usa para el WhatsApp y los recordatorios de esta reserva. La reserva no se cancela ni cambia de hora.</p>
+  <input type="tel" id="edFono" class="mg-input" style="width:100%;">
+  <p class="mg-note" id="edFonoError" style="display:none; color:#b3261e; margin:0 0 10px;"></p>
+  <div style="display:flex; gap:10px;">
+    <button class="mg-btn ghost" data-close style="flex:1;">Cancelar</button>
+    <button class="mg-btn solid" id="edFonoGuardar" style="flex:1;">Guardar</button>
+  </div>
+</div>
 <div class="mg-modal" id="modalMgPrompt">
   <div class="mg-head">
     <h3 id="mgPromptTitulo">Ingresa un valor</h3>
@@ -6713,7 +6730,6 @@
         <input type="email" id="nr2NcEmail" class="nr2-input">
         <label class="nr2-label">Teléfono</label>
         <div class="nr2-nc-phone-row">
-          <div class="nr2-nc-country">🇨🇱 +56</div>
           <input type="tel" id="nr2NcTelefono" class="nr2-input" placeholder="9 1234 5678">
         </div>
       </div>
@@ -7409,6 +7425,9 @@
         <div class="left">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.13.96.36 1.9.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.9.34 1.85.57 2.81.7A2 2 0 0122 16.92z"/></svg>
           <span id="dPhone">+56 9 7177 3324</span>
+          <button class="icon-btn" type="button" id="btnEditarFono" title="Corregir teléfono" aria-label="Corregir teléfono" style="display:none; width:26px; height:26px; padding:4px; margin-left:6px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5"/><path d="M18.5 2.5a2.1 2.1 0 013 3L12 15l-4 1 1-4z"/></svg>
+          </button>
         </div>
         <a class="wa-link" id="dWhatsapp" href="#" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15L2 22l5.2-1.4A10 10 0 1012 2zm5.7 14.3c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .1-1.7-.1-.4-.1-.9-.3-1.5-.6-2.7-1.2-4.4-3.9-4.6-4.1-.1-.2-1.1-1.4-1.1-2.7s.7-1.9 1-2.1c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.4.2.5.7 1.7.8 1.9.1.1.1.3 0 .5-.1.2-.1.3-.3.5l-.4.5c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.1.5.1.6-.1l.7-.8c.2-.3.4-.2.7-.1l1.6.8c.2.1.4.2.5.3.1.2.1.9-.1 1.5z"/></svg>
@@ -7902,7 +7921,7 @@
 
   /** Aviso flotante con botón para mandar el comprobante por WhatsApp con un toque. */
   function mostrarAlertaComprobante(a, metodoLabel, total){
-    const waNum = (a.phone || '').replace(/[^0-9]/g,'');
+    const waNum = MLTel.paraWhatsApp(a.phone);
     if(!waNum) return;
     const cont = document.getElementById('waAlerts');
     if(!cont) return;
@@ -9838,7 +9857,7 @@
     el.addEventListener('mouseleave', apptHoverOcultar);
     el.querySelector('.wa').addEventListener('click', (ev)=>{
       ev.stopPropagation();
-      const waNumber = (a.phone || '').replace(/[^0-9]/g,'');
+      const waNumber = MLTel.paraWhatsApp(a.phone);
       if(waNumber) window.open(`https://wa.me/${waNumber}`,'_blank');
     });
     el.querySelector('.done').addEventListener('click', async (ev)=>{
@@ -10343,7 +10362,7 @@
   }
 
   function urlWhatsAppCita(a){
-    const num = ((a && a.phone) || '').replace(/[^0-9]/g,'');
+    const num = MLTel.paraWhatsApp(a && a.phone);
     if(!num) return '#';
     let texto = '';
     try{ if(a.start && a.service) texto = construirMensajeWhatsApp(a); }catch(e){ texto = ''; }
@@ -10401,6 +10420,55 @@
    * resto del código (WhatsApp, comprobantes, etc.) siga funcionando igual.
    * Si la cuenta no tiene permiso, Firestore la rechaza y el contacto queda vacío.
    */
+  /* ---------- Corregir el teléfono de UNA reserva (8-dic) ----------
+     El WhatsApp y los recordatorios leen bookings/{id}/private/contact. Corrige esa reserva y los otros servicios de la misma reserva (mismo grupo) que
+     tuvieran el mismo número. No toca la agenda, los pagos ni otras reservas; las reglas de Firestore deciden quién puede. */
+  let fonoCita = null;
+  async function abrirEditarFono(a){
+    if(!a || !a.webId) return;
+    await cargarContactoPrivado(a);
+    fonoCita = a;
+    const input = document.getElementById('edFono');
+    MLTel.montar(input);
+    MLTel.poner(input, a.phone);
+    document.getElementById('edFonoError').style.display = 'none';
+    abrirModal('modalFono');
+  }
+  async function guardarFono(){
+    const a = fonoCita; if(!a) return;
+    const input = document.getElementById('edFono'), aviso = document.getElementById('edFonoError'), btn = document.getElementById('edFonoGuardar');
+    const mostrar = (t)=>{ aviso.textContent = t; aviso.style.display = ''; };
+    const nuevo = MLTel.valor(input), anterior = a.phone || '';
+    if(!nuevo || !MLTel.valido(input)) return mostrar(MLTel.MENSAJE);
+    btn.disabled = true;
+    try{
+      const ref = db.collection('bookings').doc(a.webId);
+      const contacto = (id)=> db.collection('bookings').doc(id).collection('private').doc('contact');
+      await contacto(a.webId).set({ phone: nuevo }, { merge: true });
+      try{   // otros servicios de la misma reserva
+        const grupo = ((await ref.get()).data() || {}).grupo;
+        if(grupo){
+          const q = await db.collection('bookings').where('grupo','==',grupo).get();
+          for(const d of q.docs){
+            if(d.id === a.webId) continue;
+            const c = await contacto(d.id).get();
+            if(c.exists && (c.data().phone || '') === anterior) await contacto(d.id).set({ phone: nuevo }, { merge: true });
+          }
+        }
+      }catch(e){ /* sin permiso sobre alguno: la reserva abierta ya quedó corregida */ }
+      a.phone = nuevo;
+      cerrarModales();
+      if(currentAppt === a){
+        document.getElementById('dPhone').textContent = nuevo;
+        document.getElementById('dWhatsapp').href = urlWhatsAppCita(a);
+      }
+      showToast('Teléfono actualizado');
+    }catch(e){ mostrar('No se pudo guardar: ' + (e.message || 'inténtalo de nuevo')); }
+    finally{ btn.disabled = false; }
+  }
+  document.getElementById('btnEditarFono').addEventListener('click', ()=> abrirEditarFono(currentAppt));
+  document.getElementById('edFonoGuardar').addEventListener('click', guardarFono);
+
   async function cargarContactoPrivado(a){
     if(!a || !a.fromWeb || !a.webId || a.contactoCargado) return a;
     try{
@@ -11850,7 +11918,8 @@
     document.getElementById('nr2ClienteBuscar').value = '';
     document.getElementById('nr2ClienteDropdown').classList.remove('open');
     document.getElementById('nr2NuevoClienteForm').style.display = 'none';
-    ['nr2NcNombre','nr2NcApellido','nr2NcEmail','nr2NcTelefono'].forEach(id=> document.getElementById(id).value = '');
+    ['nr2NcNombre','nr2NcApellido','nr2NcEmail'].forEach(id=> document.getElementById(id).value = '');
+    MLTel.limpiar(document.getElementById('nr2NcTelefono'));
     nr2CambiarTab('recientes');
   }
 
@@ -12027,10 +12096,11 @@
     const nombre = document.getElementById('nr2NcNombre').value.trim();
     const apellido = document.getElementById('nr2NcApellido').value.trim();
     if(!nombre || !apellido) return showToast('Nombre y apellido son obligatorios');
+    if(document.getElementById('nr2NcTelefono').value.trim() && !MLTel.valido(document.getElementById('nr2NcTelefono'))) return showToast(MLTel.MENSAJE);
     const datos = {
       nombre, apellido,
       email: document.getElementById('nr2NcEmail').value.trim(),
-      telefono: document.getElementById('nr2NcTelefono').value.trim(),
+      telefono: MLTel.valor(document.getElementById('nr2NcTelefono')),
       rut: '',
     };
     const derivados = clDerivados(datos);
@@ -26979,7 +27049,7 @@
 
     lista.innerHTML = reservas.map(r=>{
       const hora = String(Math.floor((r.startMin||0)/60)).padStart(2,'0')+':'+String((r.startMin||0)%60).padStart(2,'0');
-      const waNum = (r.phone || '').replace(/[^0-9]/g,'');
+      const waNum = MLTel.paraWhatsApp(r.phone);
       const chip = !waNum && !r.email
         ? '<span class="rc-chip none">Sin contacto</span>'
         : r.recordatorioEnviado
@@ -26998,7 +27068,7 @@
       btn.addEventListener('click', ()=>{
         const r = reservas.find(x=> x.id === btn.dataset.wa);
         if(!r) return;
-        const waNum = (r.phone || '').replace(/[^0-9]/g,'');
+        const waNum = MLTel.paraWhatsApp(r.phone);
         const aviso = bookingParaAviso(r);
         if(!direccionDeCita(aviso)) showToast('No se pudo determinar la dirección de la sucursal de esta cita: el mensaje se abrió sin la línea «¿Dónde?». Revisa la sección Locales.');
         window.open(urlWA(waNum, construirMensajeWhatsApp(aviso)), '_blank');
@@ -27232,6 +27302,7 @@
     const waNumber = (a.phone || '').replace(/[^0-9]/g,'');
     document.getElementById('dWhatsapp').href = urlWhatsAppCita(a);
     document.getElementById('dWhatsapp').style.display = verContacto ? '' : 'none';
+    document.getElementById('btnEditarFono').style.display = (verContacto && a.webId) ? '' : 'none';
     { const filaApi = document.getElementById('dWaApiRow'), menuApi = document.getElementById('dWaApiMenu');
       if(menuApi) menuApi.style.display = 'none';
       const puede = ()=> WA_PANEL_ACTIVO && verContacto && !!(a.fromWeb && a.webId);
@@ -27925,6 +27996,12 @@
     if(d.length === 12 && d.startsWith('056')) d = d.slice(3);
     else if(d.length === 11 && d.startsWith('56')) d = d.slice(2);
     else if(d.length === 10 && d.startsWith('09')) d = d.slice(1);
+    if(d.length > 9){   // mismo número extranjero escrito de otra forma (ver abonoCliente.js)
+      d = d.replace(/^(5[1-578]|59\d)0+(?=\d)/, '$1');
+      if(/^549\d{10}$/.test(d)) d = '54' + d.slice(3);
+      else if(/^521\d{10}$/.test(d)) d = '52' + d.slice(3);
+      else if(/^55\d{2}9\d{8}$/.test(d)) d = d.slice(0,4) + d.slice(5);
+    }
     return (d.length < 8 || d.length > 15 || /^(\d)\1+$/.test(d) || /^9(0{8}|1{8}|9{8})$/.test(d) || ['123456789','987654321','012345678','912345678','12345678','87654321'].includes(d)) ? '' : d;
   };
   const abonoCorreo = (e)=>{ const c = String(e||'').trim().toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) ? c : ''; };
@@ -28208,7 +28285,7 @@
       const nombre = ((c.nombre||'') + ' ' + (c.apellido||'')).trim() || '(sin nombre)';
       const tel = c.telefono || '';
       const telDig = clTelefonoDigitos(tel);
-      const waNum = telDig.length >= 8 ? ('56' + telDig) : '';
+      const waNum = telDig.length >= 8 ? MLTel.paraWhatsApp(tel) : '';
       const email = c.email || '';
       const rut = (c.rut || '').trim();
       return `<tr data-id="${escapeHTML(c.id)}">
@@ -28323,7 +28400,7 @@
     document.getElementById('clNombre').value = '';
     document.getElementById('clApellido').value = '';
     document.getElementById('clCorreo').value = '';
-    document.getElementById('clTelefono').value = '';
+    MLTel.limpiar(document.getElementById('clTelefono'));
     document.getElementById('clRut').value = '';
     clAbrirModalCliente('Nuevo cliente');
   });
@@ -28335,15 +28412,18 @@
     document.getElementById('clNombre').value = c.nombre || '';
     document.getElementById('clApellido').value = c.apellido || '';
     document.getElementById('clCorreo').value = c.email || '';
-    document.getElementById('clTelefono').value = c.telefono || '';
+    MLTel.poner(document.getElementById('clTelefono'), c.telefono);   // sin editarlo se conserva tal cual
     document.getElementById('clRut').value = c.rut || '';
     clAbrirModalCliente('Editar cliente');
   }
 
+  MLTel.montar(document.getElementById('clTelefono'));
+  MLTel.montar(document.getElementById('nr2NcTelefono'));
   document.getElementById('clGuardar').addEventListener('click', async ()=>{
     const nombre = document.getElementById('clNombre').value.trim();
     if(!nombre) return showToast('Escribe el nombre');
-    const telefono = document.getElementById('clTelefono').value.trim();
+    const telefono = MLTel.valor(document.getElementById('clTelefono'));
+    if(telefono && !MLTel.valido(document.getElementById('clTelefono'))) return showToast(MLTel.MENSAJE);
     const datos = {
       nombre,
       apellido: document.getElementById('clApellido').value.trim(),
@@ -28705,7 +28785,7 @@
   document.getElementById('menuWa').addEventListener('click', ()=>{
     paymentMenu.classList.remove('open');
     if(!currentAppt) return;
-    const waNumber = (currentAppt.phone || '').replace(/[^0-9]/g,'');
+    const waNumber = MLTel.paraWhatsApp(currentAppt.phone);
     if(!waNumber) return showToast('Este cliente no tiene teléfono registrado');
     const pendiente = baseServicePrice();
     const primerNombre = (currentAppt.client || '').split(' ')[0];

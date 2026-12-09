@@ -68,6 +68,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check-compat.js"></script>
 <script src="/config-comun.js"></script>
 <script src="/tiempo-santiago.js"></script>
+<script src="/masterlook-telefono.js"></script>
+<script>/* Si masterlook-telefono.js no cargara, los campos siguen funcionando como antes (sin selector). */
+window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i) i.value=''; }, poner:function(i,v){ if(i) i.value=v||''; }, valor:function(i){ return i ? i.value.trim() : ''; }, valido:function(){ return true; }, analizar:function(){ return { e164:'' }; }, paraWhatsApp:function(t){ return String(t||'').replace(/[^0-9]/g,''); }, MENSAJE:'' };
+</script>
 <!-- Medición de Google (GA4 + Ads): config-medicion.js tiene los IDs;
      google-medicion.js define el consentimiento por defecto DENEGADO
      (Consent Mode v2) ANTES de cualquier etiqueta y solo carga gtag.js
@@ -5516,6 +5520,9 @@
   const payMethod = 'Webpay';
   const nameInput = document.getElementById('cName');
   const phoneInput = document.getElementById('cPhone');
+  // 8-dic: selector de país (Chile por defecto); la reserva guarda el número en formato internacional.
+  MLTel.montar(phoneInput, { enLinea: true });
+  ['regPhone', 'arcoTelefono', 'ckFono'].forEach(id=> MLTel.montar(document.getElementById(id)));
   const emailInputReserva = document.getElementById('cEmail');
   [phoneInput, emailInputReserva].forEach(el=> el && el.addEventListener('input', ()=>{
     if(state.exigeAbono !== true) return;
@@ -5539,10 +5546,11 @@
   function llevarAlDatoFaltante(){
     const emailValido = /^\S+@\S+\.\S+$/.test(emailInputReserva.value.trim());
     const falta = !nameInput.value.trim() ? nameInput
-      : !phoneInput.value.trim() ? phoneInput
+      : (!phoneInput.value.trim() || !MLTel.valido(phoneInput)) ? phoneInput
       : !emailValido ? emailInputReserva
       : null;
     if(!falta) return false;
+    if(falta === phoneInput && phoneInput.value.trim()) toast(MLTel.MENSAJE);
     falta.closest('.dp-field')?.scrollIntoView({ behavior:'smooth', block:'center' });
     falta.focus();
     const campo = falta.closest('.dp-field');
@@ -6243,7 +6251,7 @@
 
     const datos = {
       name: nameInput.value.trim(),
-      phone: phoneInput.value.trim(),
+      phone: MLTel.valor(phoneInput),
       email: document.getElementById('cEmail').value.trim() || (currentUser() || {}).email || '',
       svc: state.svc, servicios: state.servicios || [], plan: state.plan || null, barber: state.barber, slot: state.slotLabel || state.slot,
       price: state.price, pay: payMethod
@@ -6500,7 +6508,7 @@
     if(typeof cambiarModo === 'function') cambiarModo('servicio');
     pintarElegidos(); marcarTarjetas();
     document.querySelectorAll('.svc-opt, .barber-opt, .slot, .pay-opt').forEach(x=>x.classList.remove('selected'));
-    nameInput.value=''; phoneInput.value=''; document.getElementById('cEmail').value='';
+    nameInput.value=''; MLTel.limpiar(phoneInput); document.getElementById('cEmail').value='';
     const cNotaEl = document.getElementById('cNota'); if(cNotaEl) cNotaEl.value='';
     document.getElementById('toStep2').disabled = true;
     document.getElementById('toStep3').disabled = true;
@@ -6834,7 +6842,7 @@
     const btn = document.getElementById('arcoEnviar');
     const err = document.getElementById('arcoErr');
     const nombre = document.getElementById('arcoNombre').value.trim();
-    const telefono = document.getElementById('arcoTelefono').value.trim();
+    const telefono = MLTel.valor(document.getElementById('arcoTelefono'));
     const correo = document.getElementById('arcoCorreo').value.trim();
     const mensaje = document.getElementById('arcoMensaje').value.trim();
     err.textContent = '';
@@ -6853,7 +6861,7 @@
       cerrarModalLegal('arcoModal');
       toast('Tu solicitud fue enviada, te responderemos pronto.');
       document.getElementById('arcoNombre').value = '';
-      document.getElementById('arcoTelefono').value = '';
+      MLTel.limpiar(document.getElementById('arcoTelefono'));
       document.getElementById('arcoCorreo').value = '';
       document.getElementById('arcoMensaje').value = '';
     }catch(e){
@@ -6875,7 +6883,8 @@
   async function doRegister(){
     const name = document.getElementById('regName').value.trim();
     const email = document.getElementById('regEmail').value.trim().toLowerCase();
-    const phone = document.getElementById('regPhone').value.trim();
+    const phone = MLTel.valor(document.getElementById('regPhone'));
+    if(phone && !MLTel.valido(document.getElementById('regPhone'))) return showErr('regErr', MLTel.MENSAJE);
     const pass = document.getElementById('regPass').value;
 
     if(!name || !email || !pass) return showErr('regErr','Completa nombre, correo y contraseña.');
@@ -7542,6 +7551,8 @@
   function chatMostrarPropuesta(propuesta){
     const precio = Number(propuesta.precioClp || 0).toLocaleString('es-CL');
     const anticipo = Number(propuesta.anticipoClp || 0).toLocaleString('es-CL');
+    // 8-dic: el celular que dio por el chat se guarda en formato internacional (Chile, u otro país con su código).
+    propuesta.telefono = MLTel.analizar(propuesta.telefono, 'CL').e164 || propuesta.telefono;
     chatPropuestaPendiente = propuesta;
     // Mismo interruptor real que el calendario (settings/negocio
     // .reservasSinAnticipo): con él activo, el resumen no habla de anticipo
@@ -8289,7 +8300,7 @@
     const user = currentUser();
     if(!user) return;
     if(!nameInput.value) nameInput.value = user.name;
-    if(!phoneInput.value && user.phone) phoneInput.value = user.phone;
+    if(!phoneInput.value && user.phone) MLTel.poner(phoneInput, user.phone);
     const emailInput = document.getElementById('cEmail');
     if(!emailInput.value && user.email) emailInput.value = user.email;
     checkConfirmar();
@@ -8790,11 +8801,8 @@
     if(selPais) selPais.innerHTML = PAISES.map(p=> `<option value="${p.nombre}">${p.iso2!=='--' ? p.iso2+' ' : ''}${p.nombre}</option>`).join('');
     if(selCod) selCod.innerHTML = PAISES.filter(p=> p.cod).map(p=> `<option value="${p.cod}">${p.iso2} +${p.cod}</option>`).join('');
   })();
-  document.getElementById('ckFono')?.addEventListener('input', e=>{
-    e.target.value = e.target.value.replace(/\D/g,'').slice(0,9);
-    const el = document.getElementById('ckFonoCount');
-    if(el) el.textContent = e.target.value.length + '/9';
-  });
+  // El código de país del carrito ya lo pone el selector común (MLTel): el select corto y el contador de 9 dígitos quedan ocultos.
+  if(MLTel.PAISES) ['ckFonoCod', 'ckFonoCount'].forEach(id=>{ const el = document.getElementById(id); if(el) el.style.display = 'none'; });
 
   const CATALOGO_DEMO = [
     { id:'c1', kind:'COURSE', name:'Técnicas de Corte Modernas',
@@ -9146,9 +9154,9 @@
       nombre = document.getElementById('ckNombre').value.trim();
       correo = document.getElementById('ckCorreo').value.trim().toLowerCase();
       password = document.getElementById('ckPassword').value;
-      const cod = document.getElementById('ckFonoCod').value;
-      const digitos = document.getElementById('ckFono').value.trim();
-      fono = digitos ? `+${cod}${digitos}` : '';
+      fono = MLTel.valor(document.getElementById('ckFono'));
+      if(!MLTel.PAISES && fono) fono = `+${document.getElementById('ckFonoCod').value}${fono}`;
+      if(fono && !MLTel.valido(document.getElementById('ckFono'))) return toast(MLTel.MENSAJE);
       pais = document.getElementById('ckPais').value || '';
       if(!nombre) return toast('Escribe tu nombre completo');
       if(!/^\S+@\S+\.\S+$/.test(correo)) return toast('Escribe un correo válido');
@@ -9252,9 +9260,9 @@
       nombre = document.getElementById('ckNombre').value.trim();
       correo = document.getElementById('ckCorreo').value.trim().toLowerCase();
       password = document.getElementById('ckPassword').value;
-      const cod = document.getElementById('ckFonoCod').value;
-      const digitos = document.getElementById('ckFono').value.trim();
-      fono = digitos ? `+${cod}${digitos}` : '';
+      fono = MLTel.valor(document.getElementById('ckFono'));
+      if(!MLTel.PAISES && fono) fono = `+${document.getElementById('ckFonoCod').value}${fono}`;
+      if(fono && !MLTel.valido(document.getElementById('ckFono'))) return toast(MLTel.MENSAJE);
       pais = document.getElementById('ckPais').value || '';
 
       if(!nombre) return toast('Escribe tu nombre completo');
