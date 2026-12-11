@@ -8,6 +8,26 @@
 <meta http-equiv="Expires" content="0">
 <meta name="robots" content="noindex, nofollow">
 <title>MASTER LOOK · Email marketing</title>
+<script>
+  /* 3-dic (pedido de la dueña): modo «embebido». El panel muestra esta misma página DENTRO de su área de contenido
+     (masterlook-panel-interno.html?…#vistaEmailMarketing) para no recargar todo al entrar a Email marketing. Solo si la
+     abre el propio panel (mismo origen y ?embebido=1): se ocultan el encabezado y la barra de esta página porque el
+     panel ya muestra los suyos. Abierta sola, la página es exactamente la de siempre. */
+  (function(){
+    try{
+      var q = new URLSearchParams(location.search);
+      if(q.get('embebido') === '1' && window.parent !== window && window.parent.location.origin === location.origin){
+        document.documentElement.classList.add('ml-embebido'); window.ML_EMBEBIDO = true;
+      }
+    }catch(e){ /* otro origen: no se embebe */ }
+  })();
+</script>
+<style>
+  html.ml-embebido #mlHeader, html.ml-embebido #mlNavBar{display:none !important;}
+  /* dentro del recuadro, 100vh ya es solo el área bajo el encabezado y la barra del panel: mismas proporciones que la página sola */
+  html.ml-embebido .shell, html.ml-embebido .sidebar, html.ml-embebido .content{min-height:100vh;}
+  html.ml-embebido #vistaEditorCampana{height:100vh !important;}
+</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
@@ -2651,14 +2671,18 @@ window.MLEnlaces = { RE_PROF, RE_UTM, UTM_CLAVES, PRESETS, ORIGENES_VALIDOS, ori
         if(falta > 0 && falta < 2147000000) tReinicio = setTimeout(()=>{ mesSel = ''; cargar(true); }, falta);
       }
     }
-    async function cargar(refrescar){
+    let nCargar = 0;
+    async function cargar(refrescar, soloSiUltimo){
+      const mio = ++nCargar;
       const pedido = {}; if(mesSel) pedido.mes = mesSel; if(refrescar === true) pedido.refrescar = true;
       $('rsActualizar').disabled = true;
       try{
         const r = await emLlamar('emailEstadisticasResumen', pedido);
+        if(soloSiUltimo && mio !== nCargar) return;   // 11-dic (revisión v3) relectura al volver: si mientras tanto se pidió otro mes, no se pisa
         pintar(r);
-        emEstado.cargar().catch(()=>{});
+        const pe = emEstado.cargar().catch(()=>{}); if(soloSiUltimo) await pe;   // 11-dic (revisión v4): al volver, la línea fina cubre también el estado
       }catch(e){
+        if(soloSiUltimo && mio !== nCargar) return;
         if(emMotivoDe(e) === 'refresco_muy_frecuente'){ $('rsActualizado').textContent = 'Los datos se actualizaron hace menos de 30 segundos.'; }
         else mostrarError(e);
       }finally{ $('rsActualizar').disabled = false; }
@@ -2840,6 +2864,7 @@ window.MLEnlaces = { RE_PROF, RE_UTM, UTM_CLAVES, PRESETS, ORIGENES_VALIDOS, ori
     }
 
     let idActual = null;
+    let repPedido = 0, repPintado = 0;   // 11-dic (revisión v5, C5): se pinta solo una respuesta del reporte que no sea más vieja que la ya pintada
     /** [v2.2.0] «Seleccionados» = personas de la audiencia elegida antes de quitar a nadie: el reporte no lo trae, se lee de las estadísticas de la campaña. Nunca rompe el reporte: si no se puede leer, queda sin dato. */
     async function extraCampana(id){
       try{
@@ -2868,9 +2893,10 @@ window.MLEnlaces = { RE_PROF, RE_UTM, UTM_CLAVES, PRESETS, ORIGENES_VALIDOS, ori
       modal.classList.add('abierto');
       try{
         if(!emEstado.datos()) { try{ await emEstado.cargar(); }catch(_){ /* los umbrales son opcionales */ } }
+        const mio = ++repPedido;
         const [rep, extra] = await Promise.all([emLlamar('emailCampanaReporte', { campaignId: id }), extraCampana(id)]);
-        if(idActual !== id) return;
-        pintar(rep, extra);
+        if(idActual !== id || mio < repPintado) return;
+        repPintado = mio; pintar(rep, extra);
       }catch(e){
         $('repTitulo').textContent = emMotivoDe(e) === 'campana_no_encontrada' ? 'La campaña ya no existe' : 'No se pudo cargar el reporte';
         $('repResumen').style.display = 'flex'; $('repResumen').textContent = emMensajeError(e);
@@ -3036,7 +3062,11 @@ window.MLEnlaces = { RE_PROF, RE_UTM, UTM_CLAVES, PRESETS, ORIGENES_VALIDOS, ori
       finally{ btn.disabled = false; btn.textContent = 'Crear audiencia con este filtro'; }
     }
 
-    return { abrir, metricas };
+    let releyendo = null;   // 11-dic (revisión v5, RC-3): doble clic al volver → una sola relectura del reporte en curso, compartida
+    function repOcupado(){ const bA = $('repAtribuir'), bP = $('repVerPersonas'), bG = $('persAudiencia'); return !!((bA && bA.disabled) || (bP && bP.disabled) || (bG && /Guardando/.test(bG.textContent)) || $('modalAviso').classList.contains('abierto')); }   // 11-dic (revisión v5, C4): acción del reporte en curso o diálogo abierto → no se repinta
+    function releer(volvio){ if(!releyendo || volvio){ const p = releerUna().finally(()=>{ if(releyendo === p) releyendo = null; }); releyendo = p; } return releyendo; }   // 11-dic (revisión v7, H5): el doble clic comparte la relectura en curso (RC-3); si se SALIÓ y se VOLVIÓ (oculta más de 50 ms) se pide de nuevo, como en v5 (C5 pinta solo la más nueva)
+    async function releerUna(){ const id = idActual; if(!id || !modal.classList.contains('abierto') || repOcupado()) return; const mio = ++repPedido; try{ const [rep, extra] = await Promise.all([emLlamar('emailCampanaReporte', { campaignId: id }), extraCampana(id)]); if(idActual !== id || mio < repPintado || repOcupado()) return; repPintado = mio; const per = perDatos, fil = perFiltro; pintar(rep, extra); if(per){ perDatos = per; perFiltro = fil; personasPintar(); } }catch(_){} }   // 11-dic (revisión v4): embebida, al volver con el reporte abierto se relee (revisión v5: C4 conserva el «Detalle por persona» y su filtro; C5 no pinta una respuesta más vieja que la ya pintada)
+    return { abrir, metricas, releer };
   })();
   window.__emReporteMetricas = emReporte.metricas;
 
@@ -4473,7 +4503,27 @@ ${contenido}
       $('panelFiltrar').classList.remove('abierto'); LC.reiniciarPagina(); pintar();
     });
     $('btnVerMas').addEventListener('click', ()=> cargar(false));
-    return { cargar, duplicar };
+    /** 4-dic (embebida en el panel, al VOLVER): vuelve a leer las MISMAS campañas que había cargadas (también las de «Cargar más») y conserva la
+     *  página, el orden y los filtros; lo que se ve sigue a la vista hasta que llega la respuesta. Si falla, queda lo que se veía. */
+    async function refrescar(){
+      if(cargando) return;
+      cargando = true;
+      try{
+        const quiero = Math.max(TAM, filas.length), pagina = LC.pagina();
+        const fdb = firebase.firestore();
+        const [snap, audSnap] = await Promise.all([fdb.collection('emailCampaigns').orderBy('updatedAt', 'desc').limit(quiero + 1).get(), fdb.collection('emailAudiences').get()]);
+        audNombre = {}; audSnap.forEach((a)=> { audNombre[a.id] = a.data().name || '(audiencia)'; }); llenarFiltroAud();
+        const docs = snap.docs.slice(0, quiero);
+        filas = docs.map((doc)=> ({ id: doc.id, d: doc.data() }));
+        cursor = docs.length ? docs[docs.length - 1] : null;
+        hayMas = snap.docs.length > quiero;
+        total = await contar();
+        LC.irA(pagina);
+        pintar();
+      }catch(e){ console.warn('emLista.refrescar:', e.message); }
+      finally{ cargando = false; }
+    }
+    return { cargar, duplicar, refrescar };
   })();
   // Expuesta en window a propósito: el gate de sesión (otro <script>) es quien sabe CUÁNDO ya hay Firebase + sesión + rol ADMIN.
   window.emCargarBorradores = function(){ return emLista.cargar(true); };
@@ -4874,6 +4924,8 @@ ${contenido}
       }
     }
 
+    /** 11-dic (revisión, embebida en el panel): al volver, se relee la próxima vez que se abra. */
+    function invalidar(){ if(cargadaUnaVez && $('vistaRecuperar').style.display === 'none') cargadaUnaVez = false; }
     async function abrirVista(){
       if(cargadaUnaVez) return;
       cargadaUnaVez = true;
@@ -4908,7 +4960,7 @@ ${contenido}
     $('recPorPagina').addEventListener('change', ()=> accion(()=> TR.cambiarPorPagina(tabla.est, $('recPorPagina').value), 'pp'));
     $('recTablaReintentar').addEventListener('click', ()=>{ if(tabla.fase === 'error' && tabla.pendiente && !ocupado()) pedir(tabla.pendiente, { foco: tabla.foco }); });
 
-    return { abrirVista };
+    return { abrirVista, invalidar };
   })();
 
   /* ===================================================================
@@ -5131,15 +5183,18 @@ ${contenido}
 
     /* ---------- lista ---------- */
     async function abrirVista(){
-      cargarResumen();
-      if(listaCargada) return;
-      await cargarLista();
+      const resumen = cargarResumen();   // 11-dic (revisión): la promesa se devuelve para el indicador discreto del panel
+      if(listaCargada) return resumen;
+      await Promise.all([resumen, cargarLista()]);
     }
+    let releerEnSilencio = false;   // 11-dic (revisión, embebida en el panel): al volver se relee SIN poner «Cargando…» sobre lo que ya se ve
+    function invalidar(silencio){ if(listaCargada){ listaCargada = false; releerEnSilencio = !!silencio; } }   // 11-dic (revisión v3): sin «Cargando…» solo si está a la vista al volver
     async function cargarLista(){
       listaCargada = true;
+      const silencio = releerEnSilencio; releerEnSilencio = false;
       const tbody = $('tbodyAudiencias'), vacio = $('audVacio');
-      tbody.innerHTML = '<tr><td colspan="5" style="color:var(--texto-bajo);">Cargando…</td></tr>';
-      LA.ocultar('');
+      if(!silencio){ tbody.innerHTML = '<tr><td colspan="5" style="color:var(--texto-bajo);">Cargando…</td></tr>';
+      LA.ocultar(''); }
       try{
         const snap = await firebase.firestore().collection('emailAudiences').orderBy('createdAt','desc').get();
         const docs = snap.docs.map(d=> ({ id:d.id, ...d.data() }));
@@ -5453,7 +5508,7 @@ ${contenido}
     $('audDiasRec').addEventListener('input', resetResultado);
     $('audDiasSin').addEventListener('input', resetResultado);
 
-    return { abrirVista, filtrosDeUI, etiquetaSegmento };
+    return { abrirVista, filtrosDeUI, etiquetaSegmento, invalidar };
   })();
 
   /* ===================================================================
@@ -5506,11 +5561,14 @@ ${contenido}
       if(listaCargada) return;
       await cargarLista();
     }
+    let releerEnSilencio = false;   // 11-dic (revisión, embebida en el panel): al volver se relee SIN poner «Cargando…» sobre lo que ya se ve
+    function invalidar(silencio){ if(listaCargada){ listaCargada = false; releerEnSilencio = !!silencio; } }   // 11-dic (revisión v3): sin «Cargando…» solo si está a la vista al volver
     async function cargarLista(){
       listaCargada = true;
+      const silencio = releerEnSilencio; releerEnSilencio = false;
       const tbody = $('tbodySuprimidos');
-      tbody.innerHTML = '<tr><td colspan="6" style="color:var(--texto-bajo);">Cargando…</td></tr>';
-      LS.ocultar('');
+      if(!silencio){ tbody.innerHTML = '<tr><td colspan="6" style="color:var(--texto-bajo);">Cargando…</td></tr>';
+      LS.ocultar(''); }
       try{
         const snap = await firebase.firestore().collection('emailSuppressions').orderBy('createdAt','desc').get();
         todos = snap.docs.map(d=> ({ id:d.id, ...d.data() }));
@@ -5624,7 +5682,7 @@ ${contenido}
     $('supCancelar').addEventListener('click', cerrarModal);
     $('supConfirmar').addEventListener('click', confirmarSuprimir);
 
-    return { abrirVista };
+    return { abrirVista, invalidar };
   })();
 
   /* =========================================================================
@@ -5737,8 +5795,39 @@ ${contenido}
     });
     $('pgLatido').addEventListener('click', (ev)=>{ const b = ev.target.closest ? ev.target.closest('button[data-lat]') : null; if(b) emEstado.cargar().catch(()=>{}); });
     emEstado.alCambiar(function(){ if(id && ultimo) pintarLatido(ultimo); });
-    return { escuchar, detener };
+    /** 3-dic (embebida en el panel): al ocultar Email Marketing se corta la escucha en vivo (como antes al salir de la página)
+     *  y al volver se retoma la misma campaña. Abierta sola, nadie llama a estas dos. */
+    function pausar(){ if(unsub){ try{ unsub(); }catch(_){ /* nada */ } unsub = null; } clearTimeout(tLat); }
+    // 4-dic: se vuelve a suscribir SIN pasar por detener(): la caja de progreso sigue mostrando lo último hasta que llega el dato nuevo (sin desaparecer y volver)
+    function reanudar(){
+      if(!id || unsub) return;
+      unsub = firebase.firestore().collection('emailCampaigns').doc(id).onSnapshot((s)=>{ if(s.exists){ ultimo = s.data(); pintar(ultimo); } }, (e)=> console.warn('emProgreso:', e && e.message));
+      if(ultimo) programarLatido();
+    }
+    return { escuchar, detener, pausar, reanudar };
   })();
+  /* Embebida en el panel: al ocultarse se pausa el seguimiento en vivo; al VOLVER se reanuda y la sección que está a la vista vuelve a pedir sus
+   * datos (antes cada entrada recargaba la página entera). El editor y la configuración no se tocan: no se pierde lo que se está escribiendo. */
+  if(window.ML_EMBEBIDO) window.emPanelVisible = (visible)=>{
+    try{
+      if(!visible){ emProgreso.pausar(); emReporte.ocultaMs = Date.now(); return; }   // 11-dic (revisión v7, H5): hora en que se ocultó (el doble clic oculta y muestra en el mismo instante)
+      emProgreso.reanudar();
+      // 11-dic (revisión; dueña: «No quiero sacrificar la actualización de los datos por mejorar la velocidad»): al VOLVER queda al día lo mismo que
+      // traía cada recarga de la página: el resumen de envíos y su estado (las mismas consultas de cada entrada), lo que está a la vista (sin
+      // «Cargando…» encima) y lo que no está a la vista se relee al abrirlo. El editor y la configuración de una campaña no se tocan (no se pisa lo escrito).
+      const aLaVista = (id)=>{ const e = $(id); return !!e && e.style.display !== 'none'; };
+      emAudiencias.invalidar(aLaVista('vistaAudiencias')); emSuprimidos.invalidar(aLaVista('vistaSuprimidos')); emRecuperar.invalidar(); emEnlaces.invalidar(); emAjustes.invalidar();
+      const pedidos = [emResumen.cargar(false, true)];   // 11-dic (revisión v3): si mientras tanto se elige otro mes, esta respuesta no lo pisa
+      pedidos.push(emReporte.releer(!!emReporte.ocultaMs && Date.now() - emReporte.ocultaMs > 50));   // 11-dic (revisión v4): solo consulta si el reporte de una campaña está abierto
+      if(aLaVista('vistaCampanas')) pedidos.push(emLista.refrescar());   // 11-dic: las promesas se devuelven para el indicador discreto del panel
+      else if(aLaVista('vistaAudiencias')) pedidos.push(emAudiencias.abrirVista());
+      else if(aLaVista('vistaSuprimidos')) pedidos.push(emSuprimidos.abrirVista());
+      else if(aLaVista('vistaConfiguracion')) pedidos.push(emAjustes.cargar());   // 11-dic (revisión v3): solo lectura; se edita en ventanas aparte
+      else if(aLaVista('vistaEnlaces')) pedidos.push(emEnlaces.releer());
+      else if(aLaVista('vistaPlantillas')) pedidos.push(emLista.refrescar());   // galería «Nueva campaña»: al pulsar «← Volver» la lista ya está al día
+      return Promise.all(pedidos.map((p)=> Promise.resolve(p).catch(()=>{})));
+    }catch(_){ /* nada */ }
+  };
 
   /* =========================================================================
      emConfig -- paso 3 del asistente ([P5][P6]): configurar, comprobar y programar el envío.
@@ -6342,7 +6431,7 @@ ${contenido}
      Usa el identificador estable del profesional (nunca el nombre). Si ML_ENLACES no está publicado, la sección lo avisa y no inventa enlaces.
      =================================================================== */
   const emEnlaces = (function(){
-    let barbers = null, cargando = false;
+    let barbers = null, cargando = false, viejo = false;
     let presetSel = '';
     const PRESET_TXT = { instagram:'Instagram', meta_ads:'Meta Ads', whatsapp:'WhatsApp', email:'Correo', google_negocio:'Google' };
     const cfgEnl = ()=> (window.ML_ENLACES && typeof window.ML_ENLACES === 'object') ? window.ML_ENLACES : null;
@@ -6400,16 +6489,17 @@ ${contenido}
         + (filas.length ? activas.map(unaFila).join('') + inactivas.map(unaFila).join('') : '<div class="rep-vacio">No se encontraron profesionales.</div>');
     }
     async function cargarProfesionales(){
-      if(cargando) return; cargando = true;
+      if(cargando) return; cargando = true; const primera = barbers === null;   // 11-dic (revisión v5, N3)
       try{
         const snap = await firebase.firestore().collection('barbers').get();
         barbers = snap.docs.map((d)=> Object.assign({}, d.data(), { id: d.data().id != null ? d.data().id : d.id }));
       }catch(e){
         barbers = [];
         const m = $('enMsg'); m.className = 'cfg-msg err'; m.textContent = 'No se pudieron leer los profesionales: ' + emMensajeError(e);
-      }finally{ cargando = false; pintar(); }
+      }finally{ cargando = false; if(viejo && $('vistaEnlaces').style.display !== 'none'){ viejo = false; if(primera) barbers = null; pintar(); cargarProfesionales(); } else pintar(); }   // 11-dic (revisión v4): se volvió mientras se leía → se relee (revisión v5, N3: la primera lectura pedida antes de salir no se pinta si hay que releer)
     }
-    function abrirVista(){ pintar(); if(barbers === null) cargarProfesionales(); emEstado.cargar().then(pintar).catch(()=>{}); }
+    function abrirVista(){ if(viejo && !cargando) barbers = null; pintar(); if(barbers === null || viejo){ if(!cargando) viejo = false; cargarProfesionales(); } emEstado.cargar().then(pintar).catch(()=>{}); }   // 11-dic (revisión v4): abierto después de volver → «Cargando profesionales…»
+    function invalidar(){ if(barbers !== null || cargando) viejo = true; }   // 11-dic (revisión v3/v4): embebida, al volver los profesionales se releen (también si la lectura sigue en curso)
     async function copiar(texto, btn){
       let ok = false;
       try{ if(navigator.clipboard && navigator.clipboard.writeText){ await navigator.clipboard.writeText(texto); ok = true; } }catch(_){ ok = false; }
@@ -6427,7 +6517,7 @@ ${contenido}
       else if(b.id === 'enQuitarUtm'){ presetSel = ''; $('enCampana').value = ''; pintar(); }
     });
     $('enCampana').addEventListener('input', ()=>{ if(presetSel) pintar(); });
-    return { abrirVista, origen, utmActual };
+    return { abrirVista, origen, utmActual, invalidar, releer: ()=>{ if(cargando) return Promise.resolve(); viejo = false; return cargarProfesionales(); } };
   })();
   /* ===================================================================
      emAjustes -- vista «Configuración» ([P3]): estado del envío, remitente, límites, calentamiento, umbrales, reintentos, pie y estado de Resend.
@@ -6564,7 +6654,9 @@ ${contenido}
         if(!cargado) CONT().innerHTML = '';
       }
     }
-    function abrirVista(){ cargar(); }
+    let viejo = false;
+    function abrirVista(){ if(viejo){ viejo = false; cargado = false; CONT().innerHTML = '<div class="rep-vacio">Cargando la configuración…</div>'; } cargar(); }   // 11-dic (revisión v4): abierta después de volver → «Cargando…», como una página nueva
+    function invalidar(){ if(cargado && $('vistaConfiguracion').style.display === 'none') viejo = true; }
 
     /* ---------- guardar una sección (con motivo obligatorio, versión y auditoría) ---------- */
     let avisosGuardado = [];
@@ -6754,7 +6846,7 @@ ${contenido}
       else if(FORMS[acc]) FORMS[acc]().catch((e)=> emAvisoError('No se pudo abrir el formulario', e));
     });
     $('cfRecargar').addEventListener('click', ()=> cargar({ refrescarResend:true }));
-    return { abrirVista, cargar };
+    return { abrirVista, cargar, invalidar };
   })();
 
   // [V21-08] umbrales recomendados (coinciden con el valor por defecto del servidor): la pausa queda en el límite que publica Resend
@@ -6820,7 +6912,7 @@ ${contenido}
 
   function bloquear(destino){
     document.getElementById('verificandoAcceso').textContent = 'Redirigiendo…';
-    location.href = destino;
+    (window.ML_EMBEBIDO ? window.top : window).location.href = destino;   // embebida en el panel: redirige la ventana completa, no el recuadro
   }
 
   // Misma lectura tolerante a carrera de token que usa el panel

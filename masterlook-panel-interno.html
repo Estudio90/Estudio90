@@ -2290,6 +2290,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   /* ===== shell del panel: oculto hasta terminar auth + validación de rol
      (login unificado -- ver onAuthStateChanged) ===== */
   .app.oculto{display:none;}
+  /* 11-dic (v9, confidencialidad financiera): la ficha RESPONDIÓ que esta cuenta ya no es de Administración → no queda NADA del panel a la vista
+     (vistas, fila de indicadores, menú, ventanas, avisos, Email Marketing; tampoco lo que se intente abrir después) mientras se recarga con el rol real */
+  html.ml-sin-admin body > *{display:none !important;}
+  html.ml-sin-admin body::before{content:'Tus permisos cambiaron. Si esta página no se actualiza sola en unos segundos, vuelve a cargarla.';display:block;padding:38vh 24px 0;text-align:center;font:15px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;color:#6b6b6b;}
   .lg-demo{margin-top:20px; padding:12px 14px; background:#f6f6f8; border-radius:10px;
     font-size:12px; color:#57565f; line-height:1.6;}
   .lg-demo b{display:block; color:#1A1815; margin-bottom:3px; font-size:11px;
@@ -5122,6 +5126,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         <button class="sv-btn sv-btn-solid" id="cfgAddLocal">+ Nuevo local</button>
       </div>
       <div id="msAdmin" style="margin-bottom:16px;"></div>
+      <div id="msIncidentes" style="display:none;margin-bottom:16px;"></div><!-- PASO 6 (10-dic): aviso de incidentes de sucursal (solo ADMIN y solo si hay; ver msPintarIncidentes) -->
       <div id="cfgLocales"></div>
     </div>
 
@@ -5133,6 +5138,22 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         <button class="ctrl-btn" id="wbVolver" type="button">← Volver a la agenda</button>
       </div>
       <div class="wb-app" id="wbApp"></div>
+    </div>
+
+    <!-- ===== VISTA: EMAIL MARKETING (3-dic, pedido de la dueña: entrar a Email marketing ya no recarga el panel).
+         Antes el menú hacía location.href → página aparte: recarga completa, «Verificando acceso…», encabezado y menú
+         redibujados, Firebase/estilos/fuentes cargados de nuevo. Ahora la MISMA página de siempre se muestra dentro del
+         panel en modo «embebido» (sin su encabezado ni su barra): el encabezado y el menú del panel quedan quietos y solo
+         cambia el contenido. Se carga la primera vez y se conserva al cambiar de apartado (vuelve donde quedó). ===== -->
+    <style>html.em-panel-abierto{overflow:hidden;}
+      /* 11-dic: indicador discreto de carga (línea fina bajo el menú) */
+      #mlCargaDiscreta{position:fixed;left:0;right:0;height:2px;z-index:40;pointer-events:none;overflow:hidden;background:var(--accent-tint);}
+      #mlCargaDiscreta::after{content:"";position:absolute;top:0;bottom:0;left:-40%;width:40%;background:var(--accent);animation:mlCargaDiscretaMov 1.1s ease-in-out infinite;}
+      @keyframes mlCargaDiscretaMov{to{left:100%;}}
+      @media (prefers-reduced-motion: reduce){#mlCargaDiscreta::after{animation:none;left:0;width:100%;opacity:.55;}}
+    </style>
+    <div id="vistaEmailMarketing" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:5;">
+      <iframe id="emMarcoPanel" title="Email marketing" style="display:block;width:100%;height:100%;border:0;background:transparent;"></iframe>
     </div>
 
     <!-- ===== VISTA: WHATSAPP·MAX (solo ADMIN -- parche WAM, 22-oct-2026). Resumen del asistente de WhatsApp: estado, presupuesto propio,
@@ -7910,6 +7931,16 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       };
     };
   })();
+  /* 11-dic (v9, confidencialidad financiera): si una función del servidor responde «sin permiso» (permission-denied) a un panel montado como ADMIN,
+     se CONFIRMA con 1 lectura de la propia ficha (mlConfirmarRolTrasRechazo: tope 4 s; sin respuesta o con error no se expulsa a nadie). Si la ficha
+     RESPONDE que ya no es ADMIN → mlRetirarFinanzas(). No cambia la respuesta ni el error que recibe quien llamó. */
+  (function mlRechazoServidorConfirma(){
+    const llamar = functions.httpsCallable.bind(functions);
+    functions.httpsCallable = function(nombre, opciones){
+      const f = llamar(nombre, opciones);
+      return function(datos){ return f(datos).catch((e)=>{ if(/permission-denied/.test(String((e && e.code) || ''))){ try{ mlConfirmarRolTrasRechazo(); }catch(x){} } throw e; }); };
+    };
+  })();
 
   /* =========================================================================================================================
      MULTISUCURSAL (E3) -- «sucursal activa» del panel (contrato: CONTRATO_SUCURSALES.md).
@@ -8551,16 +8582,169 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     'vistaArchivosMultimedia', 'vistaCampanas', 'vistaClientes', 'vistaColores',
     'vistaComisiones', 'vistaCursos', 'vistaHorarios', 'vistaIntelligence',
     'vistaLocales', 'vistaProductos', 'vistaProfesionales', 'vistaPropinas', 'vistaResumenVentas',
-    'vistaServicios', 'vistaSuscripciones', 'vistaTestimonios', 'vistaUsuarios', 'vistaVentas', 'vistaBandejaWa', 'vistaWhatsappMax',
+    'vistaServicios', 'vistaSuscripciones', 'vistaTestimonios', 'vistaUsuarios', 'vistaVentas', 'vistaBandejaWa', 'vistaWhatsappMax', 'vistaEmailMarketing',
   ];
   /** Oculta TODAS las vistas de sección. Cada mostrarX() la llama y después
    *  muestra solo la suya (y ajusta lo suyo: kpiRow, tarjeta flotante, etc.). */
+  /** Email marketing dentro del panel (3-dic). Solo ADMIN (mismo criterio de siempre; la página embebida vuelve a
+   *  verificar el acceso con la ficha real y el servidor es la defensa real). La vista ocupa el área bajo el encabezado
+   *  y la barra del panel, con el mismo ancho que la página aparte; la página se carga UNA vez y se conserva. */
+  function emPanelAjustar(){
+    const v = document.getElementById('vistaEmailMarketing');
+    if(!v || v.style.display === 'none') return;
+    const barra = document.getElementById('mlNavBar');
+    const ref = (barra && barra.offsetHeight) ? barra : document.getElementById('mlHeader');
+    v.style.top = Math.max(0, Math.round(ref ? ref.getBoundingClientRect().bottom : 0)) + 'px';
+    // 4-dic: ancho = el de la PANTALLA (no el del panel, que en teléfono puede ser más ancho que la pantalla por su encabezado):
+    // Email Marketing se ve con su diseño de teléfono, igual que la página aparte.
+    v.style.right = 'auto'; v.style.width = document.documentElement.clientWidth + 'px';
+  }
+  /* 4-dic: la MISMA comprobación que hacía la página aparte en cada entrada: ficha real con role ADMIN y cuenta activa (la dueña, siempre);
+   * si la ficha no responde en 4 s, no se deja pasar. Se recuerda 30 s para que volver seguido sea instantáneo. */
+  let emFichaOk = { uid:null, ms:0 };
+  let emFichaNoAdmin = false;   // 11-dic (revisión v5, RC-2): la ficha RESPONDIÓ que no es ADMIN (rol cambiado, inactiva o sin ficha); sin respuesta en 4 s no cuenta
+  let emRecargando = false;   // 11-dic (revisión v7, H3): ya se pidió la recarga por rol quitado → una 2.ª llamada también recarga, sin aviso
+  function emFichaReciente(){
+    const u = auth.currentUser; if(!u) return false;
+    if(typeof OWNER_UID_FALLBACK !== 'undefined' && u.uid === OWNER_UID_FALLBACK) return true;
+    return emFichaOk.uid === u.uid && (Date.now() - emFichaOk.ms) < 30000;
+  }
+  let emFichaEnCurso = null;   // 11-dic (revisión v4): doble clic → una sola lectura de la ficha en curso, compartida
+  function emFichaVigenteLeer(){ if(!emFichaEnCurso) emFichaEnCurso = emFichaVigenteLeerUna().finally(()=>{ emFichaEnCurso = null; }); return emFichaEnCurso; }
+  async function emFichaVigenteLeerUna(){
+    const u = auth.currentUser; if(!u) return false;
+    if(typeof OWNER_UID_FALLBACK !== 'undefined' && u.uid === OWNER_UID_FALLBACK) return true;
+    emFichaNoAdmin = false;   // 11-dic (revisión v7, H6): cada lectura empieza sin la marca de una lectura anterior (un error de red no hereda «no es ADMIN»)
+    try{
+      const lectura = db.collection('staff').doc(u.uid).get().then(d=> d.exists ? (d.data() || {}) : null);
+      const f = await Promise.race([lectura, new Promise(r=> setTimeout(()=> r(undefined), 4000))]);
+      const ok = !!f && f.active !== false && f.role === 'ADMIN';
+      if(f !== undefined) rcClientes.fijarRolFicha(u.uid, !f ? 'SIN_FICHA' : (f.active !== false ? f.role : 'INACTIVO'));   // 11-dic (v9): también «sin ficha»
+      emFichaNoAdmin = !ok && f !== undefined;   // 11-dic (revisión v5, RC-2)
+      if(ok) emFichaOk = { uid:u.uid, ms:Date.now() }; else if(f !== undefined) emFichaOk = { uid:null, ms:0 };   // 11-dic (revisión v5, RC-1): si la ficha no contesta en 4 s no se borra la última confirmación buena
+      return ok;
+    }catch(e){ return false; }
+  }
+  async function mostrarEmailMarketing(){
+    if(userRole !== 'ADMIN') return;
+    // Antes cada entrada recargaba la página aparte y esta volvía a leer la ficha. Ahora se cambia AL INSTANTE si el rol ya
+    // conocido es administración y la comprobación fuerte corre enseguida; si fallara, se cierra y se descarga la página embebida.
+    // Si la comprobación es antigua (> 30 s), el apartado aparece en su lugar SIN mostrar contenido hasta que la ficha real lo confirma.
+    const yaAdmin = rcClientes.admin(), verificar = yaAdmin && !emFichaReciente();
+    if(!yaAdmin && !(await emFichaVigenteLeer())){ emPanelCerrarAcceso(); return; }
+    ocultarVistasPanel();
+    sbCerrarVistaSemana();
+    document.getElementById('kpiRow').style.display = 'none';
+    ocultarFlotante(true);
+    window.scrollTo(0, 0);
+    const v = document.getElementById('vistaEmailMarketing');
+    vistaVerificando('vistaEmailMarketing', verificar);
+    v.style.display = '';
+    document.documentElement.classList.add('em-panel-abierto');   // el panel no se desplaza detrás (la página embebida tiene su propio desplazamiento)
+    emPanelAjustar();
+    const f = document.getElementById('emMarcoPanel');
+    if(!f.getAttribute('src')){   // 11-dic: primera carga → indicador discreto hasta que la página termina de cargar
+      EM_MARCO_CARGANDO = true; mlCargaDiscreta('em', true); f.addEventListener('load', ()=>{ EM_MARCO_CARGANDO = false; mlCargaDiscreta('em', false); }, { once:true });
+      f.setAttribute('src', 'masterlook-email-marketing.html?embebido=1');
+    }
+    else {
+      if(EM_MARCO_CARGANDO) mlCargaDiscreta('em', true);   // 11-dic (revisión): se volvió (o doble clic) mientras la página aún se carga → la línea sigue hasta el «load»
+      try{ mlCargaDiscretaMientras('emRelee', f.contentWindow.emPanelVisible && f.contentWindow.emPanelVisible(true)); }catch(e){}
+    }   // 11-dic: relee lo que está a la vista, con indicador discreto
+    if(verificar){
+      const ok = await mlCargaDiscretaMientras('emFicha', emFichaVigenteLeer());   // 11-dic: el contenido queda oculto mientras se confirma; el indicador muestra que algo está pasando
+      if(!ok){ emPanelCerrarAcceso(document.getElementById('vistaEmailMarketing').style.display === 'none'); return; }
+    }
+    else if(yaAdmin && !(()=>{ try{ const a = f.contentDocument.querySelector('.app'); return !a || a.classList.contains('oculto'); }catch(e){ return false; } })()) emFichaVigenteLeerUna().then((ok)=>{ if(!ok && !rcClientes.admin()) emPanelCerrarAcceso(document.getElementById('vistaEmailMarketing').style.display === 'none'); });   // 11-dic (revisión v4): dentro de los 30 s se reconfirma en segundo plano (sin esperar); si la ficha ya no es ADMIN, se cierra y se descarga (revisión v5: C1 lectura propia, no compartida; RC-4b no mientras la página embebida hace su propia comprobación; C3 sin aviso si ya salió)
+    vistaVerificando('vistaEmailMarketing', false);
+  }
+  /** Sin acceso de administración: oculta la vista, DESCARGA la página embebida (no queda nada abierto) y vuelve al inicio con el aviso. */
+  function emPanelCerrarAcceso(sinAviso){
+    const v = document.getElementById('vistaEmailMarketing'), f = document.getElementById('emMarcoPanel');
+    if(emFichaNoAdmin || emRecargando){ emFichaNoAdmin = false; emRecargando = true; EM_MARCO_CARGANDO = false; if(v) v.style.display = 'none'; const k = document.getElementById('kpiRow'); if(k) k.style.display = 'none'; if(f){ const g = f.cloneNode(false); g.removeAttribute('src'); f.replaceWith(g); } location.reload(); return; }   // 11-dic (revisión v5, RC-2): la ficha RESPONDIÓ que ya no es ADMIN → como lo publicado, el panel se vuelve a cargar con el rol real (no quedan cifras de administración a la vista); (revisión v6, S1) antes se ocultan Email Marketing y la fila de indicadores: mientras dura la recarga se sigue viendo el documento viejo; (revisión v7, H1) el recuadro se cambia por uno vacío (quitarlo no pregunta «¿Salir del sitio?») y la recarga no se puede cancelar; (H3) una 2.ª llamada también recarga, sin aviso
+    if(f && f.getAttribute('src')){ f.removeAttribute('src'); try{ f.contentWindow.location.replace('about:blank'); }catch(e){} }
+    EM_MARCO_CARGANDO = false;   // 11-dic (revisión): la página se descargó
+    if(v) v.style.visibility = '';
+    if(v && v.style.display !== 'none') irAlInicio();
+    if(sinAviso) return;   // 11-dic (revisión v5, C3): la persona ya está en otra sección → se descarga sin aviso (no pisa un diálogo abierto)
+    try{ mgAlert('Esta sección es solo de administración.', { titulo:'Solo administración', textoConfirmar:'Entendido' }); }
+    catch(e){ if(typeof showToast === 'function') showToast('Esta sección es solo de administración'); }
+  }
+  window.addEventListener('resize', emPanelAjustar);
+  window.addEventListener('orientationchange', ()=> setTimeout(emPanelAjustar, 250));
+  // la barra del panel puede aparecer o cambiar de alto DESPUÉS de abrir la vista (p. ej. al recargar estando en Email Marketing)
+  if(typeof ResizeObserver !== 'undefined'){
+    const roEm = new ResizeObserver(()=> emPanelAjustar());
+    ['mlHeader', 'mlNavBar'].forEach(id=>{ const el = document.getElementById(id); if(el) roEm.observe(el); });
+  }
+  // un clic dentro de Email Marketing (otro documento) no llega al panel: se trata como «clic afuera» para cerrar el menú de cuenta y otros desplegables
+  window.addEventListener('blur', ()=>{
+    const v = document.getElementById('vistaEmailMarketing');
+    if(v && v.style.display !== 'none' && document.activeElement === document.getElementById('emMarcoPanel'))
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles:true }));
+  });
+
+  /** Ocultar/mostrar el CONTENIDO de un apartado sin moverlo (mientras se confirma un permiso). */
+  function vistaVerificando(id, si){ const el = document.getElementById(id); if(el) el.style.visibility = si ? 'hidden' : ''; }
+  /* 11-dic (dueña: sin «Cargando…» cuando los datos ya están, pero sí un aviso DISCRETO cuando de verdad se traen datos nuevos):
+   * una línea fina bajo el menú mientras Email Marketing o WhatsApp·Max traen información nueva. Aparece solo si la espera pasa
+   * de 200 ms (sin parpadeos), nunca en los refrescos periódicos y se apaga al cambiar de apartado. No pide nada al servidor. */
+  var MLCD = { activos:new Set(), t:null, n:0 };
+  var EM_MARCO_CARGANDO = false;   // 11-dic (revisión): la página de Email Marketing se está cargando por primera vez
+  /** 11-dic (revisión): bajo el menú si se ve; si no, bajo el encabezado; en pantalla completa (sin encabezado ni menú), arriba de todo. */
+  function mlCargaDiscretaUbicar(el){
+    el = el || document.getElementById('mlCargaDiscreta'); if(!el) return;
+    const bajo = (x)=> (x && x.offsetHeight) ? x.getBoundingClientRect().bottom : 0;
+    el.style.top = Math.max(0, Math.round(Math.max(bajo(document.getElementById('mlNavBar')), bajo(document.getElementById('mlHeader'))))) + 'px';
+  }
+  function mlCargaDiscreta(clave, si){
+    if(si) MLCD.activos.add(clave); else MLCD.activos.delete(clave);
+    let el = document.getElementById('mlCargaDiscreta');
+    if(!MLCD.activos.size){ clearTimeout(MLCD.t); MLCD.t = null; if(el) el.style.display = 'none'; return; }
+    if(el && el.style.display !== 'none'){ mlCargaDiscretaUbicar(el); return; }   // 11-dic (revisión): ya visible → solo se reubica
+    if(MLCD.t) return;
+    MLCD.t = setTimeout(()=>{
+      MLCD.t = null; if(!MLCD.activos.size) return;
+      if(!el){ el = document.createElement('div'); el.id = 'mlCargaDiscreta'; el.setAttribute('role', 'progressbar'); el.setAttribute('aria-label', 'Actualizando'); document.body.appendChild(el); }
+      mlCargaDiscretaUbicar(el);
+      el.style.display = '';
+    }, 200);
+  }
+  /** Enciende el indicador mientras dura la promesa `p` (devuelve la MISMA promesa; nunca agrega rechazos sin atender). */
+  function mlCargaDiscretaMientras(clave, p){
+    if(!p || typeof p.then !== 'function') return p;
+    const k = clave + '#' + (++MLCD.n);   // 11-dic (revisión): marca propia (una respuesta vieja no apaga la de la lectura siguiente)
+    mlCargaDiscreta(k, true); const fin = ()=> mlCargaDiscreta(k, false); p.then(fin, fin); return p;
+  }
+  // 11-dic (revisión): se reubica si cambia lo de arriba mientras se ve (pantalla completa de Conversaciones, desplazamiento, tamaño)
+  (function(){
+    const re = ()=>{ const el = document.getElementById('mlCargaDiscreta'); if(el && el.style.display !== 'none') mlCargaDiscretaUbicar(el); };
+    window.addEventListener('scroll', re, { passive:true }); window.addEventListener('resize', re);
+    if(typeof ResizeObserver !== 'undefined'){ const ro = new ResizeObserver(re); ['mlHeader', 'mlNavBar'].forEach(id=>{ const x = document.getElementById(id); if(x) ro.observe(x); }); }
+  })();
+  function mlCargaDiscretaLimpiar(){ MLCD.activos.clear(); mlCargaDiscreta('', false); }
+  /** Rechazo de la comprobación fuerte: vuelve a la agenda SIN cerrar el aviso que ya se mostró (irAlInicio cerraría los modales). */
+  function volverInicioTrasRechazo(id){
+    const el = document.getElementById(id); if(el){ el.style.display = 'none'; el.style.visibility = ''; }
+    if(userRole === 'BARBER'){ mostrarVistaBarbero(); return; }
+    ocultarVistasPanel();
+    sbCerrarVistaSemana();
+    document.getElementById('vistaAgenda').style.display = '';
+    document.getElementById('kpiRow').style.display = '';
+    ocultarFlotante(false);
+  }
+
   function ocultarVistasPanel(){
     if(typeof bcDetener === 'function') bcDetener();
+    mlCargaDiscretaLimpiar();   // 11-dic: el indicador discreto es del apartado que se deja
     VISTAS_PANEL.forEach(id=>{
       const el = document.getElementById(id);
       if(el) el.style.display = 'none';
     });
+    if(document.documentElement.classList.contains('em-panel-abierto')){
+      try{ const f = document.getElementById('emMarcoPanel'); f.contentWindow.emPanelVisible && f.contentWindow.emPanelVisible(false); }catch(e){}
+    }
+    document.documentElement.classList.remove('em-panel-abierto');
     sincronizarKpiRangeRow();
   }
 
@@ -8599,6 +8783,53 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
      LÍMITE HONESTO: es un bloqueo de INTERFAZ. No toca reglas ni Functions: una persona técnica con CLIENTES_VER todavía podría leer la colección `clientes`
      desde la consola del navegador. El cierre de fondo (reglas + búsqueda acotada) va en el paquete R2/2B, aparte.
      ========================================================== */
+  /* =====================================================================================================================
+     11-dic (v9) · CONFIDENCIALIDAD FINANCIERA AL PERDER EL ROL. Dueña: «en cuanto el sistema detecte la pérdida del permiso, debe retirar
+     inmediatamente toda la información financiera de la pantalla y de los datos que mantiene el panel».
+     UN SOLO CAMINO: toda lectura de la PROPIA ficha que RESPONDE (Email Marketing, WhatsApp·Max, Clientes, Configuración, la confirmación tras un
+     rechazo del servidor y, si se activa, la escucha en vivo) pasa por rcClientes.fijarRolFicha; si el panel está montado como ADMIN y la ficha
+     dice otra cosa (otro rol, cuenta desactivada o sin ficha), mlRetirarFinanzas(): 1) nada del panel a la vista (clase ml-sin-admin en <html>);
+     2) se sueltan las cifras en memoria y se descarga Email Marketing; 3) se recarga el panel, que se monta con el rol real.
+     Sin respuesta de la ficha (4 s) no se hace nada (un ADMIN real con la red lenta no se expulsa). La dueña (UID fijo), nunca.
+     Sin bucles: una 2.ª pérdida dentro de 20 s de una recarga por esta causa ya no recarga: se vacía la página (queda el aviso para recargar a mano).
+     La barrera real es el servidor: cada función financiera relee la ficha en CADA llamada y niega a quien no es ADMIN activo.
+     ===================================================================================================================== */
+  let mlSinAdmin = false, mlConfirmando = false, mlConfirmadoAdminMs = 0, mlUidMontado = null;
+  function mlRetirarFinanzas(recargar){
+    if(!mlSinAdmin){
+      mlSinAdmin = true;
+      document.documentElement.classList.add('ml-sin-admin');   // 1) pantalla: nada a la vista desde este instante
+      try{ document.querySelectorAll('#kpiRow .kpi-value').forEach((v)=> v.textContent = '—'); }catch(e){}   // 2) datos que mantiene el panel
+      try{ rvUltimoResultado = null; }catch(e){} try{ pgUltimoReporte = null; }catch(e){} try{ cxRep = null; }catch(e){} try{ abFilasActuales = []; }catch(e){} try{ tpRep = null; }catch(e){}   // Ventas, comisiones de productos, reporte de comisiones, abonos, propinas generales (verificación v9)
+      try{ if(typeof WM !== 'undefined'){ WM.seq++; WM.datos = null; WM.modo = 'error'; wmDetenerRefresco(); } if(typeof WSP !== 'undefined') WSP.estadoProm = null; }catch(e){}
+      try{ const f = document.getElementById('emMarcoPanel'); if(f && f.getAttribute('src')){ const g = f.cloneNode(false); g.removeAttribute('src'); f.replaceWith(g); } EM_MARCO_CARGANDO = false; }catch(e){}   // Email Marketing descargado (recuadro vacío: quitarlo no pregunta «¿Salir del sitio?»)
+    }
+    if(recargar === false) return;
+    let yaRecargo = false; try{ yaRecargo = Date.now() - Number(sessionStorage.getItem('mlSinAdminMs') || 0) < 20000; if(!yaRecargo) sessionStorage.setItem('mlSinAdminMs', String(Date.now())); }catch(e){}
+    if(yaRecargo){ try{ document.body.replaceChildren(); }catch(e){} return; }   // sin bucles: ya recargó por esta causa hace < 20 s → no recarga otra vez; se VACÍA la página entera (queda solo el aviso)
+    location.reload();   // 3) el panel se monta con el rol real
+  }
+  /** La ficha RESPONDIÓ que la cuenta `uid` no es ADMIN: solo actúa si el panel está MONTADO como ADMIN, es la misma cuenta y no es la dueña. */
+  function mlPerdidaDeAdmin(uid){
+    try{
+      const u = auth.currentUser;
+      if(!u || u.uid !== uid || userRole !== 'ADMIN' || !rolCompletamenteResuelto) return;
+      if(typeof OWNER_UID_FALLBACK !== 'undefined' && u.uid === OWNER_UID_FALLBACK) return;
+    }catch(e){ return; }
+    mlRetirarFinanzas();
+  }
+  /** Tras un permission-denied del servidor: 1 lectura de la propia ficha (tope 4 s, una a la vez; si confirmó ADMIN hace < 30 s no vuelve a leer). */
+  function mlConfirmarRolTrasRechazo(){
+    const u = auth.currentUser;
+    if(!u || mlSinAdmin || mlConfirmando || userRole !== 'ADMIN' || !rolCompletamenteResuelto) return;
+    if(typeof OWNER_UID_FALLBACK !== 'undefined' && u.uid === OWNER_UID_FALLBACK) return;   // la dueña: nunca lee
+    if(Date.now() - mlConfirmadoAdminMs < 30000) return;   // ADMIN confirmado hace poco: un rechazo que no es por el rol no gasta más lecturas
+    mlConfirmando = true;
+    const lectura = db.collection('staff').doc(u.uid).get().then((s)=>{ if(!s.exists) return 'SIN_FICHA'; const d = s.data() || {}; return d.active === false ? 'INACTIVO' : (typeof d.role === 'string' ? d.role : 'SIN_ROL'); });
+    Promise.race([lectura, new Promise((r)=> setTimeout(()=> r(undefined), 4000))])
+      .then((rol)=>{ if(typeof rol !== 'string' || auth.currentUser !== u) return; if(rol === 'ADMIN') mlConfirmadoAdminMs = Date.now(); rcClientes.fijarRolFicha(u.uid, rol); }, ()=>{})   // sin respuesta o error de red: no se expulsa
+      .finally(()=>{ mlConfirmando = false; });
+  }
   const rcClientes = (function(){
     const E = { uid:null, rol:null, ms:0 };   // última ficha REAL conocida: de quién, qué rol y cuándo
     const VIGENCIA_MS = 30000;
@@ -8609,6 +8840,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     function fijarRolFicha(uid, rol){
       if(!uid || typeof rol !== 'string') return;
       E.uid = uid; E.rol = rol; E.ms = ahora();
+      if(rol !== 'ADMIN') mlPerdidaDeAdmin(uid);   // 11-dic (v9, confidencialidad): la ficha RESPONDIÓ que ya no es ADMIN → se retira lo financiero y se recarga
     }
     /** ¿Esta sesión es Recepción? Síncrono. La dueña por UID nunca. */
     function recepcion(){
@@ -8640,7 +8872,9 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const lectura = (async ()=>{
         try{
           const s = await db.collection('staff').doc(u.uid).get();
-          const rol = (s.exists && s.data()) ? s.data().role : null;
+          if(!s.exists) return 'SIN_FICHA';   // 11-dic (v9): la ficha RESPONDIÓ que no existe (antes valía como «sin respuesta»)
+          if((s.data() || {}).active === false) return 'INACTIVO';   // 11-dic (v9): cuenta desactivada (antes valía su rol)
+          const rol = s.data() ? s.data().role : null;
           return typeof rol === 'string' ? rol : null;
         }catch(e){ return null; }
       })();
@@ -8697,7 +8931,13 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       }catch(e){ /* sin lectura nueva vale el último rol real conocido (admin() lo usa) */ }
       return admin();
     }
-    return Object.freeze({ recepcion, bloquear, permitido, fijarRolFicha, admin, adminPermitido });
+    /** 3-dic: administración conocida Y leída de la ficha real hace menos de 30 s (la comprobación fuerte no volvería a leer). Síncrono. */
+    function adminVigente(){
+      const u = auth.currentUser;
+      if(esDueña(u)) return true;
+      return admin() && (ahora() - E.ms) < VIGENCIA_MS;
+    }
+    return Object.freeze({ recepcion, bloquear, permitido, fijarRolFicha, admin, adminPermitido, adminVigente });
   })();
 
   /* ==========================================================
@@ -9712,13 +9952,14 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         real = auth.currentUser;
       }
       if(real){ await procesarEstadoAuthPanel(real); return; }
+      if(rolCompletamenteResuelto) mlRetirarFinanzas(false);   // 11-dic (v9): la sesión se cerró con el panel montado → nada queda a la vista mientras se sale
       redirigiendoDesdePanel = true;
       location.href = 'index.html?volverAPanel=1';
       return;
     }
 
-    if(sesionResuelta) return;   // re-disparo del SDK con la misma sesión ya montada
-    sesionResuelta = true;
+    if(sesionResuelta){ if(rolCompletamenteResuelto && userRole === 'ADMIN' && mlUidMontado && user.uid !== mlUidMontado) mlRetirarFinanzas(); return; }   // re-disparo del SDK con la misma sesión ya montada; 11-dic (v9): OTRA cuenta con el panel montado como ADMIN → se retira lo financiero y se recarga
+    sesionResuelta = true; mlUidMontado = user.uid;
 
     // El UID de la dueña se comprueba PRIMERO: su acceso nunca depende
     // de que la lectura de staff/{uid} exista, esté permitida o
@@ -9782,6 +10023,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     // esas variables puede ser parcial.
     try{ await MLSuc.iniciar({ uid: user.uid, role: userRole, staffLocalIds: userStaffLocalIds, barberLocalId: userBarberLocalId, barberFicha: userBarberFicha }); }catch(e){ console.warn('[sucursal]', e); }   // MULTISUCURSAL (E3): sucursal activa lista antes de leer datos
     rolCompletamenteResuelto = true;
+    // 11-dic (v9, OPCIÓN L · confidencialidad): escucha EN VIVO de la PROPIA ficha, solo en un panel ADMIN que no es la dueña: si le quitan el rol o le
+    // desactivan la cuenta con el panel abierto, se retira lo financiero al instante aunque la persona no toque nada. Solo lo que confirma el servidor.
+    // Costo: 1 lectura al abrir el panel + 1 por cada cambio de esa ficha (+1 al reconectar tras más de 30 min sin conexión). Nada periódico.
+    if(userRole === 'ADMIN' && !esDueña){ try{ db.collection('staff').doc(user.uid).onSnapshot((s)=>{ if(s.metadata && s.metadata.fromCache) return; const d = s.exists ? (s.data() || {}) : null; const rol = !d ? 'SIN_FICHA' : (d.active === false ? 'INACTIVO' : (typeof d.role === 'string' ? d.role : 'SIN_ROL')); if(rol !== 'ADMIN') rcClientes.fijarRolFicha(user.uid, rol); }, ()=>{}); }catch(e){} }
     // MULTISUCURSAL (E3b): el listener de productos nace al cargar la página (antes de saber la sucursal): con datos reales llega ANTES y mostraba el stock general; se recalcula ya con la sucursal activa.
     // (y lo mismo con catálogos y reservas: si ya llegaron antes de conocer la cuenta, se vuelven a filtrar/suscribir con la sucursal activa; la notificación 'inicio' de MLSuc llega antes de este punto y se descarta)
     try{ if(MLSuc.enabled) msAlCambiarSucursal(); else msRefiltrarApagado(); }catch(e){ console.warn('[sucursal]', e); }
@@ -9793,6 +10038,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     if(sessionStorage.getItem('mlAbrirMenu')){ sessionStorage.removeItem('mlAbrirMenu'); abrirMenuLateral(); }
     pintarBarraNav();
     entrarAlPanel(user.email);
+    try{ wsProgramarPrecarga(); }catch(e){}   // 4-dic: WhatsApp en segundo plano, después de la agenda (solo ADMIN)
     if(userRole === 'BARBER') mostrarVistaBarbero();
   }
 
@@ -9805,7 +10051,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   function pintarBarraNav(){
     const guardado = sessionStorage.getItem('mlUltimaSeccion');
     const porBoton = MLNav.ITEMS.find(it=> it.boton === guardado);
-    const activo = porBoton ? porBoton.key : 'agenda';
+    const activo = porBoton ? porBoton.key : (guardado === 'btnCampanas' ? 'email-marketing' : 'agenda');   // 3-dic: Email Marketing restaurado tras recargar
     const conActivo = (key, fn)=> ()=>{ fn(); MLNav.render({ contenedor:document.getElementById('mlNavBar'), activo:key, rol:userRole, enPanel:true, callbacks:mlNavCallbacks }); };
     var mlNavCallbacks = {
       agenda: conActivo('agenda', irAlInicio),
@@ -9813,7 +10059,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       productos: conActivo('productos', mostrarProductos),
       reportes: conActivo('reportes', mostrarIntelligence),
       administracion: conActivo('administracion', abrirMenuLateral),
-      'email-marketing': ()=>{ location.href = 'masterlook-email-marketing.html'; },
+      'email-marketing': conActivo('email-marketing', mostrarEmailMarketing),   // 3-dic: dentro del panel (antes recargaba la página)
       whatsapp: conActivo('whatsapp', ()=>{ const b = document.getElementById('btnWhatsappMax'); if(b) b.click(); }),   // 3-nov: WhatsApp en la barra (el botón del menú sigue existiendo pero oculto; la sección y su permiso son los mismos)
     };
     MLNav.render({ contenedor:document.getElementById('mlNavBar'), activo, rol:userRole, enPanel:true, callbacks:mlNavCallbacks });
@@ -17799,6 +18045,69 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     pintarConfigLocales();
     msPintarAdmin();
     msPintarBotonSucursal();   // FASE 4: «+ Nueva sucursal» (solo ADMIN, solo encendido)
+    msPintarIncidentes();      // PASO 6 (10-dic): aviso de incidentes de sucursal (solo ADMIN, solo encendida, solo si hay)
+  }
+
+  /** PASO 6 (10-dic, ajuste minimalista) -- aviso de incidentes de sucursales dentro de Locales: solo ADMIN, solo con la multisucursal ENCENDIDA y solo si hay
+   *  incidentes abiertos; si no, no se ve nada. Una sola llamada {modo:'consultar', tope:1} al abrir Locales (nada periódico). Detalle y «Reconciliar ahora» solo al pulsar «Ver».
+   *  La protección real está en el servidor (`reconciliarSucursalDinero`: solo ADMIN/OWNER); el navegador nunca lee `incidentesSucursal`. */
+  let msInc = null, msIncRec = false;   // { n, lista, cursor, abierto, res, urc } · msIncRec: reconciliación en curso (aunque se vuelva a abrir Locales, no se lanza otra en paralelo)
+  async function msPintarIncidentes(){
+    const cont = document.getElementById('msIncidentes'); if(!cont) return;
+    msInc = null; msIncPintar();
+    await msIncConsultar(false);
+  }
+  async function msIncConsultar(mas){
+    if(userRole !== 'ADMIN' || !MLSuc.enabled) return;   // apagada, Recepción y BARBER: ninguna llamada
+    const datos = { modo:'consultar', tope:1 };
+    if(mas && msInc && msInc.cursor) datos.cursor = { ...msInc.cursor, paymentMovements:'fin', productSales:'fin' };
+    try{
+      const r = (await functions.httpsCallable('reconciliarSucursalDinero')(datos)).data || {};
+      if(r.modo !== 'consultar') throw new Error('el servidor no reconoce el modo «consultar»');
+      const lista = Array.isArray(r.incidentes) ? r.incidentes : [];
+      msInc = { n: Number(r.resumen && r.resumen.incidentesAbiertos) || 0, lista: (mas && msInc) ? msInc.lista.concat(lista) : lista,
+        cursor: (r.cursor && r.cursor.incidentes && r.cursor.incidentes !== 'fin') ? r.cursor : null, abierto: !!(msInc && msInc.abierto), res: msInc ? msInc.res : '',
+        urc: (r.ultimaReconciliacionCompleta && typeof r.ultimaReconciliacionCompleta === 'object') ? r.ultimaReconciliacionCompleta : null };   // cierre 10-dic: viene en la MISMA consulta
+    }catch(e){ console.warn('[incidentes de sucursal]', (e && e.message) || e); }
+    msIncPintar();
+  }
+  function msIncPintar(ocupado){
+    const cont = document.getElementById('msIncidentes'); if(!cont) return;
+    if(userRole !== 'ADMIN' || !msInc || msInc.n < 1){ cont.style.display = 'none'; cont.innerHTML = ''; return; }
+    ocupado = ocupado || msIncRec;
+    const n = msInc.n, s = n === 1 ? '' : 's', dis = ocupado ? ' disabled' : '';
+    const fmt = (t)=>{ if(!t) return '—'; const d = new Date(t); return isNaN(d) ? escapeHTML(String(t)) : d.toLocaleString('es-CL', { timeZone:'America/Santiago' }); };
+    const urc = msInc.urc, num = (x)=> Number(x) || 0;   // cierre 10-dic: última reconciliación completa (solo en el detalle desplegado)
+    const det = !msInc.abierto ? '' : `<div class="sv-row-meta" style="margin-top:6px;">${urc ? `Última reconciliación completa: ${fmt(urc.fecha)} · revisados ${num(urc.revisados)} · recuperados ${num(urc.recuperados)} · pendientes ${num(urc.pendientes)}` : 'Aún no hay una reconciliación completa'}</div>`
+      + '<div class="sv-row-meta" style="margin-top:2px;">No tener incidentes abiertos no garantiza que todos los registros estén correctos; la reconciliación completa es la revisión total.</div>'
+      + (msInc.res ? `<div class="mg-note" style="margin:8px 0;">${msInc.res}</div>` : '')
+      + msInc.lista.map(i=> `<div class="sv-row-meta" style="margin-top:8px;">${fmt(i.ultimoEn || i.creadoEn)} · ${escapeHTML(i.tipo || 'incidente')} · ${escapeHTML(i.coleccion || '—')}${i.docId ? ' / ' + escapeHTML(i.docId) : ''}<br>${escapeHTML(i.motivo || '')}</div>`).join('')
+      + `<div style="margin-top:10px;">${msInc.cursor ? `<button type="button" class="sv-btn sv-btn-outline" id="msIncMas"${dis}>Ver más</button> ` : ''}<button type="button" class="sv-btn sv-btn-solid" id="msIncReconciliar"${dis}>${ocupado ? 'Reconciliando…' : 'Reconciliar ahora'}</button></div>`;
+    cont.innerHTML = `<div class="sv-row-meta" style="color:#a3562a;">${n} incidente${s} de sucursal abierto${s} · <a href="#" id="msIncVer" style="color:inherit;">${msInc.abierto ? 'Ocultar' : 'Ver'}</a></div>${det}`;
+    cont.style.display = '';
+    document.getElementById('msIncVer').addEventListener('click', (ev)=>{ ev.preventDefault(); if(ocupado) return; msInc.abierto = !msInc.abierto; msIncPintar(); });
+    const bM = document.getElementById('msIncMas'); if(bM) bM.addEventListener('click', ()=>{ bM.disabled = true; msIncConsultar(true); });   // un doble clic no repite la llamada
+    const bR = document.getElementById('msIncReconciliar'); if(bR) bR.addEventListener('click', msIncReconciliar);
+  }
+  async function msIncReconciliar(){
+    if(userRole !== 'ADMIN' || !MLSuc.enabled || !msInc || msIncRec) return;
+    if(!(await mgConfirm('Se revisan los registros de dinero y ventas posteriores al encendido que quedaron sin sucursal y se les asigna la suya. No crea movimientos, ventas, comisiones ni propinas, y no toca los registros anteriores al encendido. Los incidentes cuyo registro ya quedó bien se marcan como resueltos (conservan su historial).', { titulo:'Reconciliar sucursales', textoConfirmar:'Sí, reconciliar', textoCancelar:'Cancelar' }))) return;
+    if(msIncRec) return;
+    msIncRec = true; msIncPintar(true);
+    const c = {}, hasta = Date.now() + 4 * 60 * 1000;   // por tramos con el cursor hasta completo o hasta 4 minutos
+    let cursor = null, completo = false, tramos = 0, txt;
+    try{
+      do{
+        const r = (await functions.httpsCallable('reconciliarSucursalDinero')(cursor ? { cursor } : {})).data || {};
+        Object.entries(r.conteos || {}).forEach(([k,v])=> c[k] = (Number(c[k]) || 0) + (Number(v) || 0));
+        completo = r.completo === true; cursor = r.cursor || null; tramos++;
+      }while(!completo && cursor && Date.now() < hasta);
+      txt = `Reconciliación ${completo ? 'terminada' : 'parcial (puedes repetirla)'}: recuperados ${c.estampados || 0} · pendientes ${c.pendientes || 0} · con error ${c.con_error || 0} · incidentes resueltos ${c.incidentes_resueltos || 0}${tramos > 1 ? ' (' + tramos + ' tramos)' : ''}.`;
+    }catch(e){ txt = 'No se pudo reconciliar: ' + ((e && e.message) || String(e)); }
+    msIncRec = false;
+    showToast(txt);
+    if(msInc){ msInc.res = escapeHTML(txt); msInc.lista = []; msInc.cursor = null; }   // Locales pudo volver a abrirse durante la reconciliación
+    await msIncConsultar(false);   // una consulta final: actualiza solo este aviso (si quedan 0, desaparece)
   }
 
   /** MULTISUCURSAL (E3) -- pantalla ADMIN: enciende/apaga la multisucursal y asigna las sucursales de cada cuenta (`staff.localIds`). Todo pasa por las funciones del servidor,
@@ -18663,11 +18972,11 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const d = await wmLlamar('whatsappPanelEstado');
       if(mio !== WM.seq) return;
       if(!d || d.ok !== true || !d.control || !d.presupuesto) throw new Error('respuesta');
-      WM.datos = d; WM.modo = 'datos';
+      WM.datos = d; WM.modo = 'datos'; WM.datosMs = Date.now();
     }catch(e){
       if(mio !== WM.seq) return;
       if(wmNoActivado(e)){ WM.modo = 'noActivado'; WM.datos = null; }
-      else if(silencioso && WM.datos){ return; }   // una actualización automática que falla conserva lo último que se vio
+      else if(silencioso && WM.datos && !(/permission-denied/.test(String((e && e.code) || '')) || (/unauthenticated/.test(String((e && e.code) || '')) && !auth.currentUser))){ return; }   // una actualización automática que falla conserva lo último que se vio (11-dic, revisión v4: sin permiso o sesión vencida no se conserva nada a la vista; revisión v5, C2: «sesión vencida» solo si ya no hay sesión)
       else { WM.modo = 'error'; WM.datos = null; WM.mensajeError = wmTextoError(e); }
     }
     wmPintar();
@@ -18838,10 +19147,11 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       if(WC.busqueda) datos.busqueda = WC.busqueda;
       if(WC.estado !== 'todos') datos.estado = WC.estado;
       if(mas && WC.siguienteCursor) datos.cursor = WC.siguienteCursor;
-      const d = await wmLlamar('whatsappPanelConversaciones', datos);
+      const base = !mas && !WC.busqueda && WC.estado === 'todos';
+      const d = base ? await wsListaBase() : await wmLlamar('whatsappPanelConversaciones', datos);   // 4-dic: la lista base se comparte (sin consultas repetidas)
       if(mio !== WC.seq) return;
       if(!d || d.ok !== true || !Array.isArray(d.lista)) throw new Error('respuesta');
-      WC.lista = mas ? WC.lista.concat(d.lista) : d.lista;
+      WC.lista = mas ? WC.lista.concat(d.lista) : d.lista.slice();
       WC.siguienteCursor = d.siguiente || null; WC.siguiente = !!d.siguiente;
       WC.ventana = d.ventana || WC.ventana; WC.cargadaLista = true;
     }catch(e){
@@ -19249,16 +19559,32 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     finally{ WX.refrescando = false; }
   }
   /** Refresco silencioso de la lista: trae la primera página y la mezcla sin vaciar ni mover lo que el usuario ya cargó. */
-  async function wxRefrescarLista(){
-    if(!WX.activo || WC.cargando || WC.cargandoMas || WX.refrescandoLista) return;
+  async function wxRefrescarLista(forzar){
+    if(!WX.activo || WC.cargando || WC.cargandoMas || (WX.refrescandoLista && !forzar)) return;
     WX.refrescandoLista = true;
     try{
+      if(!WC.busqueda && WC.estado === 'todos'){ await wsListaBase(undefined, !!forzar); return; }   // 4-dic: lista base compartida; la fusión la hace wcRecibirBase
       const datos = { limite:20 };
       if(WC.busqueda) datos.busqueda = WC.busqueda;
       if(WC.estado !== 'todos') datos.estado = WC.estado;
       const antesBusq = WC.busqueda; const antesEst = WC.estado;
       const d = await wmLlamar('whatsappPanelConversaciones', datos);
       if(!d || d.ok !== true || !Array.isArray(d.lista) || antesBusq !== WC.busqueda || antesEst !== WC.estado || WC.cargando) return;
+      wcFusionar(d);
+    }catch(e){ /* silencioso */ }
+    finally{ WX.refrescandoLista = false; }
+  }
+  /** Mezcla una respuesta de lista (misma búsqueda/filtro que la vista) con lo ya mostrado y repinta SOLO si algo cambió, conservando el desplazamiento. */
+  function wcFusionar(d){
+    {
+      // 4-dic: si ninguna conversación nueva coincide con lo guardado (llegaron más de 20 mientras tanto), mezclar dejaría huecos y un cursor viejo:
+      // se reemplaza la lista completa (como antes al entrar).
+      const previas = new Set(WC.lista.map(x=> x.id + '|' + x.ultimaActividadEl));
+      if(d.siguiente && WC.lista.length && !d.lista.some(x=> previas.has(x.id + '|' + x.ultimaActividadEl))){
+        const el = wmEl('wcLista'); const top = el ? el.scrollTop : 0;
+        WC.lista = d.lista.slice(); WC.siguienteCursor = d.siguiente; WC.siguiente = true; WC.ventana = d.ventana || WC.ventana;
+        wcPintarLista(); if(el) el.scrollTop = top; return;
+      }
       const ids = new Set(d.lista.map(x=> x.id));
       const corte = d.lista.length ? Date.parse(d.lista[d.lista.length - 1].ultimaActividadEl) : 0;
       const resto = WC.lista.filter(x=> !ids.has(x.id) && Date.parse(x.ultimaActividadEl) <= corte);
@@ -19269,8 +19595,62 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         const el = wmEl('wcLista'); const top = el ? el.scrollTop : 0;
         wcPintarLista(); if(el) el.scrollTop = top;
       }
-    }catch(e){ /* silencioso */ }
-    finally{ WX.refrescandoLista = false; }
+    }
+  }
+  /* 4-dic (dueña: WhatsApp rápido, sin consultas repetidas al servidor): UNA sola consulta de la lista base (las 20 últimas, sin búsqueda ni filtro)
+   * compartida por los avisos de mensajes nuevos, el refresco de la lista, la precarga y la entrada a Conversaciones. Si ya está en curso o se pidió
+   * hace menos de `maxEdadMs` (6 s por omisión), se reutiliza esa respuesta. Toda respuesta nueva se mezcla en la lista en memoria (si la vista usa la
+   * lista base): los mensajes nuevos aparecen sin recargar la pantalla. */
+  var WSC = { prom:null, ms:0, datos:null };   // var: sin zona muerta temporal si algo la consulta durante la carga
+  var WS_ENTRADA = 0;   // 11-dic (revisión): número de la última entrada a WhatsApp·Max
+  var WS_ULTIMA_PESTANA = null;                 // última pestaña de WhatsApp·Max elegida en esta sesión (se conserva al volver)
+  function wsListaBase(maxEdadMs, forzar){
+    if(WSC.prom) return forzar ? WSC.prom.catch(()=> null).then(()=> wsListaBase(0)) : WSC.prom;   // forzar: lo que estaba en curso pudo pedirse antes del cambio
+    if(!forzar && WSC.datos && Date.now() - WSC.ms < (maxEdadMs == null ? 6000 : maxEdadMs)) return Promise.resolve(WSC.datos);
+    const t0 = Date.now();   // edad = desde que se PIDIÓ (no desde que llegó): un servidor lento no hace saltar el siguiente aviso
+    WSC.prom = wmLlamar('whatsappPanelConversaciones', { limite:20 }).then((d)=>{
+      if(d && d.ok === true && Array.isArray(d.lista)){ WSC.datos = d; WSC.ms = t0; wcRecibirBase(d); }
+      return d;
+    }, (e)=>{
+      const c = String((e && e.code) || '');
+      if(c.indexOf('permission-denied') >= 0 || c.indexOf('unauthenticated') >= 0){   // sin permiso: no queda nada guardado a la vista
+        WSC.datos = null; WSC.ms = 0;
+        WC.lista = []; WC.cargadaLista = false; WC.siguiente = false; WC.siguienteCursor = null;
+        try{ WC.errorLista = wcErrorTexto(e); }catch(_){} try{ wcPintarLista(); }catch(_){}
+      }
+      throw e;
+    }).finally(()=>{ WSC.prom = null; });
+    return WSC.prom;
+  }
+  /* 4-dic (dueña, opción A): PRECARGA de WhatsApp en segundo plano para ADMIN. Una sola vez por carga del panel (y no otra vez si se recargó hace
+   * menos de 60 s), con la agenda ya lista y el navegador libre: primero la lista de conversaciones y después el resumen. Así el servidor despierta
+   * y los datos quedan en memoria antes de entrar. No pinta nada a la vista ni cambia de apartado; si falla, no reintenta (la entrada lo pide como siempre).
+   * Solo con la ficha de administración confirmada (no se pide nada sin permiso). Sin servidores encendidos ni costos fijos. */
+  var WSP = { hecho:false };
+  async function wsPrecargar(){
+    if(WSP.hecho || !WA_PANEL_ACTIVO || userRole !== 'ADMIN' || document.hidden) return;
+    WSP.hecho = true;
+    try{ if(Date.now() - Number(sessionStorage.getItem('mlWsPrecarga') || 0) < 60000) return; sessionStorage.setItem('mlWsPrecarga', String(Date.now())); }catch(e){}
+    try{
+      if(!(await rcClientes.adminPermitido())) return;
+      const vw = wmEl('vistaWhatsappMax');
+      if(vw && vw.style.display !== 'none') return;   // la persona ya entró: la entrada pide lo suyo (sin consultas dobles)
+      await wsListaBase().catch(()=> null);
+      const vw2 = wmEl('vistaWhatsappMax');
+      if(!WM.datos && (!vw2 || vw2.style.display === 'none')){ WSP.estadoProm = wmCargar(true); await WSP.estadoProm; }   // si la persona ya entró, la entrada pide lo suyo
+    }catch(e){ /* precarga: si falla, la entrada al apartado lo pide como siempre */ }
+  }
+  function wsProgramarPrecarga(){
+    if(userRole !== 'ADMIN' || !WA_PANEL_ACTIVO) return;
+    setTimeout(()=>{ if(window.requestIdleCallback) requestIdleCallback(()=> wsPrecargar(), { timeout:4000 }); else wsPrecargar(); }, 2500);
+  }
+  function wcRecibirBase(d){
+    if(WC.busqueda || WC.estado !== 'todos' || WC.cargando || WC.cargandoMas) return;   // la vista usa otra búsqueda/filtro, o una carga propia está en curso
+    if(!WC.cargadaLista){
+      WC.lista = d.lista.slice(); WC.siguienteCursor = d.siguiente || null; WC.siguiente = !!d.siguiente; WC.ventana = d.ventana || WC.ventana; WC.cargadaLista = true;
+      wcPintarLista(); return;
+    }
+    wcFusionar(d);
   }
   function wcVolverALista(){
     WX.contacto = null; WX.alternativa = null;
@@ -19300,7 +19680,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       if(!r || r.ok !== true) throw new Error('respuesta');
       WX.claveEnvio = null; WX.alternativa = null;
       if(r.modo !== 'directo') showToast(r.mensaje || 'Mensaje enviado.');
-      if(era && id === WC.idAbierto){ WC.hilo = null; WC.hiloCargando = true; wxPintarMensajes('abajo'); await wcCargarHilo(false); try{ wxRefrescarLista(); }catch(e2){ /* la lista se actualiza sola */ } }
+      if(era && id === WC.idAbierto){ WC.hilo = null; WC.hiloCargando = true; wxPintarMensajes('abajo'); await wcCargarHilo(false); try{ wxRefrescarLista(true); }catch(e2){ /* la lista se actualiza sola */ } }
       if(id === WC.idAbierto){ ta.value = ''; wxAutoAltura(ta); }
       WX.borradores.delete(id); wxGuardarBorradores();
       WX.enviando = false;
@@ -19786,10 +20166,12 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     WX.esAdmin = !!rcClientes.admin();
     const h = wmEl('wcVistaHilo'); if(h && !WC.abierta) h.innerHTML = wcHiloHTML();
     wxAjustar();
-    if(!WC.cargadaLista && !WC.cargando) wcCargarLista(false); else wcPintarLista();
+    if(!WC.cargadaLista && !WC.cargando) wcCargarLista(false); else { wcPintarLista(); mlCargaDiscretaMientras('wsLista', wxRefrescarLista()); }   // 4-dic: lo que hay, al instante; lo nuevo, en silencio (11-dic: con indicador discreto)
     wxDetener();
     WX.timerHilo = setInterval(()=>{ if(wxVisible()) wxRefrescarHilo(false); else if(!wxVisible() && !document.hidden) { /* otra sección: se detiene */ const v2 = wmEl('vistaWhatsappMax'); if(!v2 || v2.style.display === 'none') wxSalir(); } }, 6000);
-    WX.timerLista = setInterval(()=>{ if(wxVisible()) wxRefrescarLista(); }, 20000);
+    // 4-dic: con los avisos de mensajes nuevos consultando, la lista visible se actualiza cada 10 s y los avisos REUTILIZAN esa respuesta
+    // (total por minuto menor que antes); con los avisos apagados, cada 20 s como siempre.
+    WX.timerLista = setInterval(()=>{ if(!wxVisible()) return; WX.tickLista = !WX.tickLista; const compartida = wavConsultando() && !WC.busqueda && WC.estado === 'todos'; if(!compartida && WX.tickLista) return; wxRefrescarLista(); }, 10000);   // con búsqueda/filtro o sin avisos: cada 20 s, como antes
   }
   function wxSalir(){
     WX.activo = false; wxDetener();
@@ -19843,18 +20225,20 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   async function mostrarVistaWhatsappChat(){
     if(barberoBloqueado() || !WA_PANEL_ACTIVO) return;
     if(!(await wxPuedeAtender())){ showToast('No tienes permiso para atender chats de WhatsApp. Pídeselo a la administración.'); return; }
+    WS_ENTRADA++; vistaVerificando('vistaWhatsappMax', false);   // 11-dic (revisión v3): una entrada a WhatsApp·Max que aún confirma la ficha ya no sigue encima, y su contenido no queda oculto
     ocultarVistasPanel();
     sbCerrarVistaSemana();
     document.getElementById('kpiRow').style.display = 'none';
     wmEl('vistaWhatsappMax').style.display = '';
     ocultarFlotante(true);
     wxModoEquipo(true);
-    WC.cargadaLista = false; if(WC.abierta) wcVolverALista();
+    if(WC.abierta) wcVolverALista();   // 4-dic: la lista ya cargada se conserva y se actualiza en silencio
     wmCambiarPestana('conversaciones');
   }
 
   function wmCambiarPestana(p){
     WC.pestana = p;
+    { const vw = wmEl('vistaWhatsappMax'); if(vw && !vw.classList.contains('wx-modo-equipo') && vw.style.display !== 'none') WS_ULTIMA_PESTANA = p; }
     { const av = document.getElementById('waAvisoSoloLectura'), ch = document.getElementById('waChipSoloLectura');   // 10-nov-2026: aviso de solo lectura (el chat a pantalla completa solo lleva la etiqueta)
       if(av) av.hidden = !WA_SOLO_LECTURA || p === 'conversaciones'; if(ch) ch.hidden = !WA_SOLO_LECTURA; }
     const conv = p === 'conversaciones';
@@ -20129,7 +20513,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   function wavAbrirChat(){
     try{ window.focus(); }catch(e){}
     try{
-      if(rcClientes.admin()) mostrarVistaWhatsappMax().then(()=> wmCambiarPestana('conversaciones'));
+      if(rcClientes.admin()){ WS_ULTIMA_PESTANA = 'conversaciones'; mostrarVistaWhatsappMax(); }   // 11-dic (revisión v3): la propia entrada (protegida por «¿sigue aquí?») abre Conversaciones
       else mostrarVistaWhatsappChat();
     }catch(e){}
   }
@@ -20188,6 +20572,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       }catch(e){}
     }
   }
+  function wavConsultando(){ return !!WA_AVISOS_ACTIVOS && !WAV.detenido && !!(WAV.prefs.sonido || (WAV.prefs.notif && wavPermisoNotif() === 'granted')); }
   async function wavTick(){
     if(!WA_AVISOS_ACTIVOS) return;   // Fase A: avisos apagados (WhatsApp sin conectar)
     if(WAV.detenido || WAV.enCurso || !auth.currentUser) return;
@@ -20196,7 +20581,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     try{
       if(userRole === 'BARBER'){ WAV.detenido = true; WAV.motivo = 'tu cuenta no atiende chats'; return; }   // 13-nov-2026: en silencio (barberoBloqueado() mostraba un aviso y devolvía al barbero a su calendario cada 15 s)
       if(!(await wxPuedeAtender())){ WAV.detenido = true; WAV.motivo = 'tu cuenta no tiene permiso para atender chats'; return; }   // sin permiso de WhatsApp en esta sesión: no insiste
-      const d = await wmLlamar('whatsappPanelConversaciones', { limite:20 });
+      const d = await wsListaBase(10000);   // 4-dic: reutiliza solo lo que pidió la lista visible (cada 10 s), nunca su propia consulta anterior
       if(!d || d.ok !== true || !Array.isArray(d.lista)) return;
       WAV.ultimaOkMs = Date.now(); wavChip();
       const r = wavDetectar(WAV.prev, WAV.maxPrev, d.lista);
@@ -20573,20 +20958,45 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   /* ----- navegación y eventos ----- */
   async function mostrarVistaWhatsappMax(){
     if(barberoBloqueado() || !WA_PANEL_ACTIVO) return;
-    if(!(await rcWhatsapp.permitido())) return;   // WAM: solo administración (comprobación fuerte con la ficha real); no muestra ni carga nada
+    // 3-dic (dueña: «salto» al entrar a WhatsApp): antes se esperaba la lectura de la ficha ANTES de cambiar de apartado, así que
+    // la barra marcaba WhatsApp pero el contenido anterior seguía un momento y después cambiaba de golpe. Si el rol ya conocido es
+    // administración se cambia AL INSTANTE (como Agenda o Productos) y la comprobación fuerte corre enseguida, antes de pedir datos;
+    // si fallara, se vuelve al inicio con el aviso. Sin rol de administración conocido, se comprueba primero como antes.
+    // Si la comprobación es antigua (> 30 s), el apartado aparece en su lugar SIN mostrar contenido hasta que la ficha real lo confirma.
+    const yaAdmin = rcClientes.admin(), verificar = yaAdmin && !rcClientes.adminVigente();
+    const entrada = ++WS_ENTRADA;   // 11-dic (revisión): cada entrada tiene su número
+    const sigue = ()=> entrada === WS_ENTRADA && wmEl('vistaWhatsappMax').style.display !== 'none';
+    if(!yaAdmin && !(await rcWhatsapp.permitido())) return;   // WAM: solo administración (comprobación fuerte con la ficha real); no muestra ni carga nada
     ocultarVistasPanel();
     sbCerrarVistaSemana();
     document.getElementById('kpiRow').style.display = 'none';
+    vistaVerificando('vistaWhatsappMax', verificar);
     wmEl('vistaWhatsappMax').style.display = '';
     ocultarFlotante(true);
     WM.topesAbiertos = false; WM.topesSucios = false;
-    WC.cargadaLista = false; if(WC.abierta) wcVolverALista();
+    // 4-dic (dueña: WhatsApp rápido y «nativo»): la lista de conversaciones YA cargada se conserva (antes se borraba en cada entrada y se volvía
+    // a pedir entera); al volver se abre la MISMA pestaña en que se dejó. La pestaña se abre recién después de la comprobación de permisos:
+    // nada se pide al servidor antes de confirmarla.
+    if(WC.abierta) wcVolverALista();
     wxModoEquipo(false);
-    wmCambiarPestana('resumen');
-    await wmCargar(false);
+    const pestana = WS_ULTIMA_PESTANA || 'resumen';
+    if(pestana !== 'resumen'){ wmCambiarPestana('resumen'); WS_ULTIMA_PESTANA = pestana; }   // mientras se confirma el permiso: el resumen (sin pedir datos); se sigue recordando la pestaña elegida
+    if(yaAdmin && !(await (verificar ? mlCargaDiscretaMientras('wsFicha', rcWhatsapp.permitido()) : rcWhatsapp.permitido()))){ if(sigue()){ wmDetenerRefresco(); wxSalir(); volverInicioTrasRechazo('vistaWhatsappMax'); } return; }   // 11-dic: indicador discreto mientras se confirma
+    if(!sigue()) return;   // 11-dic (revisión): se salió (o se volvió a entrar) mientras se confirmaba: no se abre nada encima de otra sección
+    wmCambiarPestana(pestana);
+    vistaVerificando('vistaWhatsappMax', false);
+    // El resumen (que además consulta a Meta) se vuelve a pedir si lo que hay en memoria tiene más de 10 s (11-dic, revisión: antes 60 s; lo publicado
+    // lo pedía en cada entrada; la precarga suma 1 consulta por carga del panel); lo que hay se ve al instante, con la línea fina mientras llega lo nuevo.
+    // Si la precarga lo está pidiendo justo ahora, se espera ESA respuesta (no se consulta dos veces).
+    if(!WM.datos && WSP.estadoProm){ if(WM.modo !== 'datos'){ WM.modo = 'cargando'; wmPintar(); } try{ await WSP.estadoProm; }catch(e){} WSP.estadoProm = null; if(!sigue()) return; }
+    if(WM.datos) wmPintar();   // lo de la memoria, repintado: «Ajustar topes» vuelve cerrado y sin lo que quedó escrito
+    if(!WM.datos || Date.now() - (WM.datosMs || 0) > 10000){ const habia = !!WM.datos, p = wmCargar(habia); if(habia) mlCargaDiscretaMientras('wsResumen', p); await p; }   // 11-dic: sin datos se ve su «Cargando…» de siempre; con datos, el indicador discreto
+    else if(yaAdmin && !verificar && !(typeof OWNER_UID_FALLBACK !== 'undefined' && auth.currentUser.uid === OWNER_UID_FALLBACK)){ const u = auth.currentUser; db.collection('staff').doc(u.uid).get().then((s)=>{ const f = s.exists ? (s.data() || {}) : null; if(!f || auth.currentUser !== u) return; rcClientes.fijarRolFicha(u.uid, f.active !== false ? f.role : 'INACTIVO'); if(rcClientes.admin()) return; WM.seq++; WM.datos = null; WM.modo = 'error'; WM.mensajeError = wmTextoError({ code:'permission-denied' }); wmPintar(); if(sigue()){ rcWhatsapp.permitido(); wmDetenerRefresco(); wxSalir(); volverInicioTrasRechazo('vistaWhatsappMax'); } }).catch(()=>{}); }   // 11-dic (revisión v5, N0): resumen de memoria (< 10 s) con la ficha anotada (< 30 s): se reconfirma la ficha en segundo plano (1 lectura; la dueña no lee); si RESPONDE que ya no es ADMIN, se borra el resumen y se vuelve a la Agenda con el aviso, como el rechazo de la entrada
+    if(!sigue()) return;   // 11-dic (revisión): si se salió mientras llegaba, no se arranca el refresco
     wmIniciarRefresco();
   }
   function wmVolverAgenda(){
+    mlCargaDiscretaLimpiar();   // 11-dic (revisión): también se apaga al volver con el botón propio
     wmDetenerRefresco();
     wxSalir();
     wmEl('vistaWhatsappMax').style.display = 'none';
@@ -20662,7 +21072,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         try{
           const r = await functions.httpsCallable('whatsappPanelIntervencion')({ accion:'iniciar', telefono:t }).then(x=> x.data);
           showToast((r && r.mensaje) || 'Mensaje enviado');
-          try{ wxRefrescarLista(); }catch(e){ /* la lista se actualiza sola */ }
+          try{ wxRefrescarLista(true); }catch(e){ /* la lista se actualiza sola */ }
         }catch(e){
           const det = (e && e.details && typeof e.details === 'object') ? e.details : null;
           if(det && det.alternativa){
@@ -24211,7 +24621,11 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       }).catch(()=>{});
     }
   }
-  document.getElementById('btnCampanas').addEventListener('click', ()=>{ location.href = 'masterlook-email-marketing.html'; });
+  document.getElementById('btnCampanas').addEventListener('click', ()=>{   // 3-dic: sin recargar el panel; la barra marca «Email Marketing»
+    cerrarMenuLateral();
+    const b = document.querySelector('#mlNavBar [data-mlnav="email-marketing"]');
+    if(b && b.offsetParent) b.click(); else mostrarEmailMarketing();
+  });
   document.getElementById('cpVolver').addEventListener('click', irAlInicio);
   document.getElementById('cpAudiencia').addEventListener('change', ()=>{
     document.getElementById('cpCurso').style.display = document.getElementById('cpAudiencia').value === 'curso' ? '' : 'none';
