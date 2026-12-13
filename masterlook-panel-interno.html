@@ -9905,7 +9905,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
      get()/exists() interno sobre el mismo doc -- más lenta. Esa diferencia
      hacía que la de control pasara un instante ANTES de que la de staff
      estuviera lista, y el atajo expulsaba (signOut) a staff real que SÍ
-     tenía sesión válida -- se vio con darlingquevedo02@gmail.com al llegar
+     tenía sesión válida -- se vio con una cuenta del equipo al llegar
      por redirect desde el sitio (bucle sitio<->panel, terminaba desconectada).
      Ahora los 3 intentos siempre se agotan antes de decidir "no es staff". */
   async function leerFichaStaffPanel(user){
@@ -9940,7 +9940,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       // IndexedDB en esta página nueva). Expulsar de inmediato con ese
       // primer null (como hacía antes) es lo que causaba el bucle
       // sitio<->panel y terminaba cerrando la sesión de staff real (se vio
-      // con darlingquevedo02@gmail.com). Acá NO se espera un segundo
+      // con una cuenta del equipo). Acá NO se espera un segundo
       // callback del propio observer (no siempre llega) -- se reconsulta
       // auth.currentUser directo hasta 3 veces con respiro corto, y si
       // aparece, se seudo-repite este mismo procesamiento con el user real
