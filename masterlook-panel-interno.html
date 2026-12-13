@@ -19221,9 +19221,14 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     let n = 0; try{ const q = WAV.cuentas.get(id); n = q ? q.n : 0; }catch(e){}
     return n > 0 ? `<span class="wx-cuenta" aria-label="${n} mensajes sin leer">${n > 99 ? '99+' : n}</span>` : '<i class="wx-punto" aria-hidden="true"></i>';
   }
+  /** 13-dic-2026 (pedido de la dueña: «si Max ya lo atendió, no debe aparecer pendiente»): Max contestó lo último del cliente, el chat sigue con Max y no espera a una persona. */
+  function wxAtendidoPorMax(c){
+    return !!c && c.estado === 'max' && !c.pendiente && c.ultimoDe === 'equipo';
+  }
   function wxSinLeer(c){
     if(!c) return false;   // 3-nov: ya no exige «lo último lo escribió el cliente» (MAX contesta en segundos y ocultaba el aviso)
     if(c.id === WC.idAbierto && WC.abierta) return false;
+    if(wxAtendidoPorMax(c)) return false;
     const t = Date.parse(c.ultimoEntranteEl);
     return Number.isFinite(t) && t > Math.max(WX.visto[c.id] || 0, WX.visto._ || 0);
   }
@@ -20542,7 +20547,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const t = Date.parse(c.ultimoEntranteEl); if(!Number.isFinite(t)) return;
       const visto = Math.max(WX.visto[c.id] || 0, WX.visto._ || 0);
       const abierto = WC.abierta && WC.idAbierto === c.id && wavVisto();
-      if(t <= visto || abierto){ WAV.cuentas.delete(c.id); return; }
+      if(t <= visto || abierto || wxAtendidoPorMax(c)){ WAV.cuentas.delete(c.id); return; }
       vivos.add(c.id);
       const q = WAV.cuentas.get(c.id);
       if(!q || q.firma !== c.ultimoEntranteEl || q.desde !== visto) pedir.push({ id:c.id, desde:visto, firma:c.ultimoEntranteEl });
