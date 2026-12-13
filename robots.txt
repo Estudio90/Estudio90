@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /masterlook-panel-interno.html
+Allow: /
+
+Sitemap: https://masterlook.cl/sitemap.xml
