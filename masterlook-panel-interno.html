@@ -10285,10 +10285,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     c.dataset.barber = id;
     c.id = 'col' + id;
     grid.appendChild(c);
-    // Mismo +1 que el resto de la grilla (12 etiquetas de hora, no 11) --
-    // antes esta fórmula no tenía el +1, así que cualquier columna creada
-    // acá para un 6º+ profesional quedaba 1 franja más baja que el resto.
-    const alto = (END_HOUR - START_HOUR + 1) * SLOT_H;
+    // Mismo alto que el resto de la grilla (END_HOUR es exclusivo).
+    const alto = (END_HOUR - START_HOUR) * SLOT_H;
     c.style.height = alto + 'px';
     c.style.backgroundSize = `100% ${SLOT_H}px`;
     // Antes el clic-para-reservar solo se cableaba para las 5 columnas
@@ -10312,22 +10310,15 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
 
   pintarColumnas();
 
-  const START_HOUR=10, END_HOUR=21, SLOT_H = window.innerWidth <= 600 ? 64 : 35;
+  /* «Agenda según el horario»: START_HOUR..END_HOUR es el rango VISIBLE del día (END_HOUR EXCLUSIVO: la última fila es la de la hora anterior).
+   * Lo calcula agCalcularRango(), más abajo. Arranca en 10–22, que es lo que se veía antes (etiquetas 10:00 a 21:00). */
+  let START_HOUR=10, END_HOUR=22;
+  const SLOT_H = window.innerWidth <= 600 ? 64 : 35;
   const timeCol = document.getElementById('timeCol');
-  for(let h=START_HOUR; h<=END_HOUR; h++){
-    const div=document.createElement('div');
-    div.className='time-slot'; div.style.height=SLOT_H+'px';
-    div.textContent=(h<10?'0'+h:h)+':00';
-    timeCol.appendChild(div);
-  }
-  // +1: la columna de horas dibuja 12 etiquetas (10:00 a 21:00, las dos
-  // incluidas -- ver el for de arriba, que usa <=), no 11. Antes el alto
-  // del contenedor se calculaba para 11 franjas nada más, así que la
-  // etiqueta "21:00" (y todo lo que hubiera exactamente en el borde)
-  // quedaba 35px por fuera del contenedor -- eso era lo que generaba el
-  // scroll vertical propio de la agenda en vez de dejar que creciera con
-  // su contenido real.
-  const totalHeight=(END_HOUR-START_HOUR+1)*SLOT_H;
+  agEtiquetasHoras(timeCol, START_HOUR, END_HOUR);
+  // El alto del contenedor cuenta una franja por etiqueta: nada queda por
+  // fuera (eso generaba un scroll vertical propio de la agenda).
+  let totalHeight=(END_HOUR-START_HOUR)*SLOT_H;
   // Las columnas fijas que YA existen en el HTML (col1..col5, ver más
   // arriba) -- antes [1,2,3,4,5] hardcodeado; ahora lee lo que de verdad
   // hay en el DOM, así que si algún día se cambia la cantidad de columnas
@@ -10347,23 +10338,161 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
    *  día" (profesional no disponible el día completo), nunca produce un
    *  overlay fuera del alto real de la columna. Devuelve [] si el
    *  profesional trabaja la ventana completa ese día. */
-  function calcularOverlaysFueraDeTurno(schedules, weekday, altoTotal){
+  function calcularOverlaysFueraDeTurno(schedules, weekday, altoTotal, iniH, finH, tt){
+    const ini = Number.isFinite(iniH) ? iniH : START_HOUR, fin = Number.isFinite(finH) ? finH : END_HOUR, aTop = tt || timeToTop;
     const bloque = (schedules || []).find(s=> s.weekday === weekday);
     const valido = bloque && Number.isFinite(bloque.startMin) && Number.isFinite(bloque.endMin)
       && bloque.endMin > bloque.startMin;
     if(!valido) return [{ top: 0, height: altoTotal }];
     const overlays = [];
-    if(bloque.startMin > START_HOUR*60){
+    if(bloque.startMin > ini*60){
       const h = Math.floor(bloque.startMin/60), m = bloque.startMin%60;
-      const top = Math.max(0, Math.min(timeToTop(h,m), altoTotal));
+      const top = Math.max(0, Math.min(aTop(h,m), altoTotal));
       if(top > 0) overlays.push({ top: 0, height: top });
     }
-    if(bloque.endMin < END_HOUR*60){
+    if(bloque.endMin < fin*60){
       const h = Math.floor(bloque.endMin/60), m = bloque.endMin%60;
-      const top = Math.max(0, Math.min(timeToTop(h,m), altoTotal));
+      const top = Math.max(0, Math.min(aTop(h,m), altoTotal));
       if(top < altoTotal) overlays.push({ top, height: altoTotal - top });
     }
     return overlays;
+  }
+
+  /* ---------- Agenda según el horario ----------
+   * El rango visible sale de las horas configuradas de la fecha (el horario especial de ESA fecha manda sobre el semanal, igual que el servidor:
+   * disponibilidad.js · horarioDelDia) y se amplía con los turnos, reservas y bloqueos que queden fuera (nunca se ocultan). Sin horas
+   * configuradas (día cerrado o sin dato) la base es la de siempre. Solo visualización: no cambia qué horas se pueden reservar. */
+  let AG_NEG = null;   // settings/negocio (horario general y especiales), en vivo
+  const AG_BASE_DIA = { a: 10*60, c: 22*60 };        // agenda del día y semana de un profesional: 10:00 a 21:00, como antes
+  const AG_BASE_CALENDARIO = { a: 10*60, c: 21*60 }; // calendario del profesional: 10:00 a 20:00, como antes
+  function agEtiquetasHoras(cont, ini, fin){
+    cont.innerHTML = '';
+    for(let h=ini; h<fin; h++){
+      const div = document.createElement('div');
+      div.className = 'time-slot'; div.style.height = SLOT_H + 'px';
+      div.textContent = (h<10?'0'+h:h) + ':00';
+      cont.appendChild(div);
+    }
+  }
+  function agRangoTexto(t){   // mismo formato que el servidor
+    const m = /^(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})$/.exec(String(t || '').trim()); if(!m) return null;
+    const a = (+m[1]) * 60 + (+m[2]), c = (+m[3]) * 60 + (+m[4]);
+    return c > a ? { a, c } : null;
+  }
+  /** Horas configuradas de una fecha: el especial de esa fecha manda; si no, domingo/sábado/semana. null = cerrado o sin dato. */
+  function agHorarioDelDia(neg, fecha){
+    if(!neg) return null;
+    const esp = neg.horariosEspeciales && neg.horariosEspeciales[fecha];
+    if(esp) return agRangoTexto(esp.texto);
+    const dow = new Date(fecha + 'T12:00:00').getDay();
+    return agRangoTexto(dow === 0 ? neg.horarioDomingo : dow === 6 ? neg.horarioSabado : neg.horarioSemana);
+  }
+  /** Mezcla sucursal + general como el servidor (sucursales.js · negocioDeLocal): lo que la sucursal define manda; lo demás se hereda. */
+  function agNegocioDeLocal(neg, local){
+    const n = Object.assign({}, neg || {});
+    if(local){
+      ['horarioSemana', 'horarioSabado', 'horarioDomingo'].forEach(k=>{ if(typeof local[k] === 'string' && local[k].trim()) n[k] = local[k]; });
+      n.horariosEspeciales = Object.assign({}, (neg && neg.horariosEspeciales) || {}, local.horariosEspeciales || {});
+    }
+    return n;
+  }
+  /** Horarios de lo que muestra la agenda: multisucursal apagada = el general; encendida = la sucursal activa; «Todas» = la unión de las propias. */
+  function agFuentesHorario(){
+    const a = MLSuc.enabled ? MLSuc.activa() : null;
+    const buscar = (id)=> localesPanel.find(l=> l.id === id) || null;
+    if(a && a !== 'all' && a !== '__ninguna__') return [agNegocioDeLocal(AG_NEG, buscar(a))];
+    if(a === 'all'){ const ps = MLSuc.propios().map(l=> agNegocioDeLocal(AG_NEG, buscar(l.id) || l)); if(ps.length) return ps; }
+    return [AG_NEG];
+  }
+  function agFuenteDeLocal(localId){
+    if(!MLSuc.enabled) return AG_NEG;
+    const id = localId || MLSuc.sede;   // sin localId = sede principal (misma regla que MLSuc.lidDe)
+    return id ? agNegocioDeLocal(AG_NEG, localesPanel.find(l=> l.id === id) || null) : AG_NEG;
+  }
+  /** Junta tramos en minutos y los lleva a horas enteras [ini, fin). */
+  function agAcumulador(){
+    let min = Infinity, max = -Infinity;
+    return {
+      sumar(a, c){ if(Number.isFinite(a) && Number.isFinite(c) && c > a){ min = Math.min(min, a); max = Math.max(max, c); } },
+      vacio(){ return !Number.isFinite(min); },
+      rango(){ const ini = Math.max(0, Math.min(23, Math.floor(min / 60))); return { ini, fin: Math.min(24, Math.max(ini + 1, Math.ceil(max / 60))) }; },
+    };
+  }
+  /** Fin que DIBUJA una tarjeta (redondeado a la hora y de al menos una fila). */
+  const agFinTarjeta = (a, c)=> Math.max(Math.ceil(c / 60) * 60, a + 60);
+  /** Tramo de un bloqueo o colación con hora (el de día completo cubre lo visible y no amplía). */
+  function agTramoBloqueo(bl){
+    if(!bl || bl.allDay) return null;
+    const a = minsOf(String(bl.start || '')), c = minsOf(String(bl.end || ''));
+    return [a, c > a ? c : a + 1];
+  }
+  /** Rango del día visible: horas configuradas ∪ turnos de los profesionales visibles ∪ reservas ∪ bloqueos. */
+  function agCalcularRango(){
+    const ac = agAcumulador();
+    agFuentesHorario().forEach(n=>{ const r = agHorarioDelDia(n, currentDate); if(r) ac.sumar(r.a, r.c); });
+    if(ac.vacio()) ac.sumar(AG_BASE_DIA.a, AG_BASE_DIA.c);
+    const weekday = new Date(currentDate + 'T12:00:00').getDay();
+    barbers.filter(b=> b.active !== false).forEach(b=>{
+      const cb = cfgBarberos.find(x=> (x.calId != null ? x.calId : x.id) === b.id);
+      const turno = cb && (cb.schedules || []).find(z=> z.weekday === weekday);
+      if(turno) ac.sumar(turno.startMin, turno.endMin);
+    });
+    appointments.forEach(x=>{
+      if(!x || x.webDecision === 'rechazada' || !x.start || !x.end) return;
+      const ini = x.start[0] * 60 + x.start[1];
+      ac.sumar(ini, agFinTarjeta(ini, x.end[0] * 60 + x.end[1]));
+    });
+    demoBlocks.forEach(bl=>{
+      if(!blockAppliesToday(bl) || !activeBarbersFor(bl).length) return;
+      const t = agTramoBloqueo(bl); if(t) ac.sumar(t[0], t[1]);
+    });
+    return ac.rango();
+  }
+  /** Vista semanal y calendario de UN profesional: horario de su sucursal en esas fechas ∪ su turno de cada día ∪ sus tramos (reservas y bloqueos). */
+  function agRangoProfesional(fechas, schedules, localId, tramos, base){
+    const ac = agAcumulador(), neg = agFuenteDeLocal(localId);
+    fechas.forEach(f=>{ const r = agHorarioDelDia(neg, f); if(r) ac.sumar(r.a, r.c); });
+    if(ac.vacio()) ac.sumar(base.a, base.c);
+    fechas.forEach(f=>{
+      const wd = new Date(f + 'T12:00:00').getDay();
+      const turno = (schedules || []).find(z=> z.weekday === wd);
+      if(turno) ac.sumar(turno.startMin, turno.endMin);
+    });
+    tramos.forEach(([a, c])=> ac.sumar(a, c));
+    return ac.rango();
+  }
+  /** Aplica el rango del día si cambió (horas, alto, reservas y línea de «ahora»). Los bloqueos y «Fuera de turno» los pinta renderBlocks(). */
+  function agAplicarRango(){
+    const r = agCalcularRango();
+    if(r.ini === START_HOUR && r.fin === END_HOUR) return false;
+    START_HOUR = r.ini; END_HOUR = r.fin; totalHeight = (END_HOUR - START_HOUR) * SLOT_H;
+    agEtiquetasHoras(timeCol, START_HOUR, END_HOUR);
+    timeCol.style.height = totalHeight + 'px';
+    document.querySelectorAll('#gridBody .col').forEach(c=>{ c.style.height = totalHeight + 'px'; c.style.backgroundSize = `100% ${SLOT_H}px`; });
+    // el indicador «Reservar» conserva su posición anterior: se reinicia para que no alargue la grilla al acortarse el día
+    document.querySelectorAll('#gridBody .slot-add').forEach(el=>{ el.classList.remove('show'); el.style.top = '0px'; });
+    document.querySelectorAll('#gridBody .appt').forEach(el=> el.remove());
+    colCounters = {};
+    appointments.forEach((a, i)=> renderAppointment(a, i));
+    layoutAllColumns();
+    if(typeof applyFilters === 'function') applyFilters();
+    marcarHoraActual();
+    return true;
+  }
+  /** Horario general EN VIVO (un cambio hecho en otro equipo llega solo). El arranque NO espera la respuesta: la agenda abre como siempre y el rango se ajusta al llegar. */
+  let agNegSub = null;
+  function agSuscribirNegocio(){
+    if(agNegSub) return;
+    agNegSub = db.collection('settings').doc('negocio').onSnapshot((d)=>{
+      AG_NEG = d && d.exists ? (d.data() || {}) : {};
+      try{ if(agAplicarRango()) renderBlocks(); }catch(e){ console.warn('[agenda rango]', e); }
+      agRepintarOtrasVistas();
+    }, ()=>{});   // lectura rechazada: la base de siempre, ampliada con turnos, reservas y bloqueos
+  }
+  /** Vista semanal y calendario del profesional: se repintan si están abiertos. */
+  function agRepintarOtrasVistas(){
+    try{ const ps = document.getElementById('calPanelSemana'); if(ps && ps.style.display !== 'none' && typeof sbPintarSemana === 'function') sbPintarSemana(); }catch(e){ console.warn('[agenda rango]', e); }
+    try{ const bc = document.getElementById('bcRoot'); if(bc && bc.style.display !== 'none' && typeof bcPintar === 'function') bcPintar(); }catch(e){ console.warn('[agenda rango]', e); }
   }
 
   /** Pinta, para cada profesional activo, los tramos del día actual en que
@@ -11323,6 +11452,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       if(typeof crearColumna === 'function') crearColumna(id);
     });
     if(typeof pintarBarberFilterOptions === 'function') pintarBarberFilterOptions();
+    try{ if(agAplicarRango()) renderBlocks(); }catch(e){ console.warn('[agenda rango]', e); }   // con la lista de profesionales ya completa
   }
 
   /** Sucursales activas (colección `locales`, Bloque 1 del módulo "Locales") --
@@ -11336,6 +11466,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   let localesPanel = []; // TODAS las sucursales: la cita puede apuntar a una que hoy esté inactiva
   db.collection('locales').onSnapshot(snap=>{
     localesPanel = snap.docs.map(d=> ({ id: d.id, ...d.data() }));
+    try{ if(AG_NEG && agAplicarRango()) renderBlocks(); }catch(e){ console.warn('[agenda rango]', e); }   // horario de una sucursal cambiado
+    if(AG_NEG) agRepintarOtrasVistas();
   });
   /** Dirección de la sucursal de UNA cita (21-10-2026) -- MISMA regla que los correos del
    *  servidor: (1) la sucursal de la propia cita (localId); (2) si la cita no trae localId,
@@ -11701,6 +11833,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     });
 
     if(added || updated || removed){
+      let cambioRango = false; try{ cambioRango = agAplicarRango(); }catch(e){ console.warn('[agenda rango]', e); }   // antes del repintado (conserva el resaltado de lo nuevo)
       document.querySelectorAll('.appt').forEach(el=> el.remove());
       colCounters = {};
       appointments.forEach((a,i)=>{
@@ -11710,6 +11843,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       layoutAllColumns();
       refreshBarberCounts();
       if(typeof applyFilters === 'function') applyFilters();
+      if(cambioRango) renderBlocks();   // una reserva fuera del horario amplió la agenda
       if(userRole === 'BARBER' && document.getElementById('vistaBarbero').style.display !== 'none'){
         pintarVistaBarbero();
       }
@@ -11978,6 +12112,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       // (en esa misma pestaña u otra), el tramo "Fuera de turno" quedaba
       // desactualizado hasta el próximo cambio de día o de bloqueos.
       if(!_barPrimerSnap && _agendaVisible()){ pintarColumnas(); pintarSemana(); renderBlocks(); }
+      else if(!_barPrimerSnap){ try{ renderBlocks(); }catch(e){ console.warn('[agenda rango]', e); } }   // rango y «Fuera de turno» al día aunque la agenda esté oculta
+      if(!_barPrimerSnap) agRepintarOtrasVistas();
       _barPrimerSnap = false;
     }, ()=>{ _barListo = true; _marcarCatalogoListo(); });
     // Categorías reales de servicios (Bloque 1 del calco de AgendaPro) --
@@ -12086,7 +12222,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       await loadAgendaFromApi();
     } else {
       cargarDiaDemo(iso);
-      appointments.forEach((a,i)=> renderAppointment(a, i));
+      // el rango del día NUEVO se aplica ya, sin esperar la red
+      let cambioRango = false; try{ cambioRango = agAplicarRango(); }catch(e){ console.warn('[agenda rango]', e); }
+      if(!cambioRango) appointments.forEach((a,i)=> renderAppointment(a, i));
+      renderBlocks();
       // Si el día cae en otra semana, re-suscribe el listener a esa semana
       // (cortando el anterior) y espera su primer snapshot. Dentro de la
       // semana ya suscrita esto no hace nada -> 0 lecturas nuevas.
@@ -12119,8 +12258,11 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     // abajo y apareciera el scroll interno que no se quería. Fuera del
     // rango visible, simplemente no tiene sentido mostrar el marcador.
     const dentroDelRango = horaActual >= START_HOUR && horaActual < END_HOUR;
+    const minutoActual = ahoraSantiago.minutos % 60;
     document.querySelectorAll('.now-line, .now-badge').forEach(el=>{
       el.style.display = (esHoy && dentroDelRango) ? '' : 'none';
+      el.style.top = timeToTop(horaActual, minutoActual) + 'px';   // el rango puede cambiar: la posición se recalcula
+      if(el.classList.contains('now-badge')) el.textContent = String(horaActual).padStart(2,'0') + ':' + String(minutoActual).padStart(2,'0');
     });
   }
 
@@ -13552,19 +13694,21 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   }
 
   function renderBlocks(){
+    try{ agAplicarRango(); }catch(e){ console.warn('[agenda rango]', e); }
     document.querySelectorAll('.block-overlay').forEach(el=> el.remove());
     demoBlocks.forEach(bl=>{
       if(!blockAppliesToday(bl)) return;
       activeBarbersFor(bl).forEach(b=>{
         const col = document.getElementById('col'+b.id);
         if(!col) return;
-        const top = bl.allDay ? 0 : timeToTop(...bl.start.split(':').map(Number));
-        const bottom = bl.allDay ? (END_HOUR-START_HOUR)*SLOT_H : timeToTop(...bl.end.split(':').map(Number));
+        const top0 = bl.allDay ? 0 : timeToTop(...bl.start.split(':').map(Number));
+        const bottom = Math.min(totalHeight, bl.allDay ? totalHeight : timeToTop(...bl.end.split(':').map(Number)));
+        const top = Math.max(0, Math.min(top0, totalHeight - 20));   // siempre dentro de la grilla
         const { clase, html } = etiquetaBloqueo(bl);
         const el = document.createElement('div');
         el.className = clase;
         el.style.top = top+'px';
-        el.style.height = Math.max(bottom-top, 20)+'px';
+        el.style.height = Math.min(Math.max(bottom-top, 20), totalHeight - top)+'px';
         el.innerHTML = html;
         // Horarios -> Colaciones sigue siendo la administración principal
         // (por semana), pero ADMIN/RECEPTION también pueden editar/quitar
@@ -15769,17 +15913,28 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     headerRow.style.gridTemplateColumns = cols;
     gridBody.style.gridTemplateColumns = cols;
 
-    if(!document.getElementById('sbTimeCol').children.length){
-      for(let h=START_HOUR; h<=END_HOUR; h++){
-        const div = document.createElement('div');
-        div.className = 'time-slot'; div.style.height = SLOT_H+'px';
-        div.textContent = (h<10?'0'+h:h)+':00';
-        document.getElementById('sbTimeCol').appendChild(div);
-      }
-    }
-    // Mismo +1 que en la agenda del día -- ver comentario ahí: se dibujan
-    // 12 etiquetas de hora (10:00 a 21:00 incluidas), no 11.
-    const totalHeight = (END_HOUR - START_HOUR + 1) * SLOT_H;
+    // Mismo criterio que la agenda del día, para la SEMANA de este profesional (se recalcula en cada pintado).
+    const sbFechas = Array.from({ length: 7 }, (_, i)=>{ const d = new Date(sbWeekStart); d.setDate(d.getDate() + i); return d.toISOString().slice(0,10); });
+    const sbBloqueoAplica = (bl, iso)=>{
+      const wd = new Date(iso + 'T12:00:00').getDay();
+      if(!(bl.recurring ? (!bl.days || bl.days.includes(wd)) : bl.date === iso)) return false;
+      if(bl.scope !== 'all' && bl.calId !== b.id) return false;
+      return !(bl.scope === 'all' && !bloqueoAplicaAColumna(bl, b.id));   // 4-dic: cierre general de otra sucursal
+    };
+    const sbCbId = (cfgBarberos.find(x=> (x.calId != null ? x.calId : x.id) === b.id) || {}).id;
+    const sbTramos = [];
+    sbFechas.forEach(iso=>{
+      sbCitasDelDia(iso, b.name, sbCbId).forEach(r=>{
+        const dur = Number(r.duracion) > 0 ? Number(r.duracion) : serviceMeta(r.svc).mins;
+        const st = inicioDeReserva(r), ini = st[0] * 60 + st[1];
+        sbTramos.push([ini, agFinTarjeta(ini, ini + dur)]);
+      });
+      demoBlocks.forEach(bl=>{ const t = sbBloqueoAplica(bl, iso) && agTramoBloqueo(bl); if(t) sbTramos.push(t); });
+    });
+    const sbR = agRangoProfesional(sbFechas, cb && cb.schedules, (cb && cb.localId) || null, sbTramos, AG_BASE_DIA);
+    agEtiquetasHoras(document.getElementById('sbTimeCol'), sbR.ini, sbR.fin);
+    const totalHeight = (sbR.fin - sbR.ini) * SLOT_H;
+    const timeToTop = (hh, mm)=> ((hh - sbR.ini) + mm/60) * SLOT_H;
     document.getElementById('sbTimeCol').style.height = totalHeight+'px';
 
     for(let i=0; i<7; i++){
@@ -15804,7 +15959,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       // ver más arriba). Antes este cálculo vivía duplicado acá mismo, sin
       // ningún blindaje numérico: un startMin/endMin en 0 producía
       // top:-350px/height:770px -- el "bloque gigante vacío" reportado.
-      calcularOverlaysFueraDeTurno(cb?.schedules, weekday, totalHeight).forEach(({top,height})=>{
+      calcularOverlaysFueraDeTurno(cb?.schedules, weekday, totalHeight, sbR.ini, sbR.fin, timeToTop).forEach(({top,height})=>{
         const el = document.createElement('div');
         el.className = 'block-overlay';
         el.style.top = top + 'px';
@@ -15818,17 +15973,15 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       // vista diaria (nunca existió acá antes: esta vista solo mostraba el
       // horario semanal + las citas, dejando invisibles los bloqueos).
       demoBlocks.forEach(bl=>{
-        const aplica = bl.recurring ? (!bl.days || bl.days.includes(weekday)) : bl.date === iso;
-        if(!aplica) return;
-        if(bl.scope !== 'all' && bl.calId !== b.id) return;
-        if(bl.scope === 'all' && !bloqueoAplicaAColumna(bl, b.id)) return;   // 4-dic: cierre general de otra sucursal
-        const top = bl.allDay ? 0 : timeToTop(...bl.start.split(':').map(Number));
-        const bottom = bl.allDay ? totalHeight : timeToTop(...bl.end.split(':').map(Number));
+        if(!sbBloqueoAplica(bl, iso)) return;
+        const top0 = bl.allDay ? 0 : timeToTop(...bl.start.split(':').map(Number));
+        const bottom = Math.min(totalHeight, bl.allDay ? totalHeight : timeToTop(...bl.end.split(':').map(Number)));
+        const top = Math.max(0, Math.min(top0, totalHeight - 20));
         const { clase, html } = etiquetaBloqueo(bl);
         const el = document.createElement('div');
         el.className = clase;
-        el.style.top = Math.max(0, top) + 'px';
-        el.style.height = Math.max(bottom-top, 20) + 'px';
+        el.style.top = top + 'px';
+        el.style.height = Math.min(Math.max(bottom-top, 20), totalHeight - top) + 'px';
         el.innerHTML = html;
         // Igual que en la vista diaria (renderBlocks): una colación abre
         // el menú de Editar/Eliminar colación (ver abrirSlotPopoverColacion),
@@ -22531,14 +22684,13 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     }
     return out;
   }
-  function bcHoras(citas){
-    let ini = START_HOUR, fin = END_HOUR - 1;
-    citas.forEach(a=>{
-      ini = Math.min(ini, a.start[0]);
-      fin = Math.max(fin, Math.ceil((a.end[0] * 60 + a.end[1]) / 60) - 1);
-    });
+  /** Mismo criterio que la agenda: horario de la sucursal del profesional en los días mostrados ∪ su turno ∪ sus reservas de esos días. */
+  function bcHoras(citas, columnas){
+    const cb = userBarberId ? cfgBarberos.find(b=> b.id === userBarberId) : null;
+    const tramos = citas.filter(a=> columnas.indexOf(a.fecha) >= 0).map(a=>{ const ini = bcMin(a); return [ini, agFinTarjeta(ini, a.end[0] * 60 + a.end[1])]; });
+    const r = agRangoProfesional(columnas, cb && cb.schedules, (cb && cb.localId) || userBarberLocalId || null, tramos, AG_BASE_CALENDARIO);
     const out = [];
-    for(let h = ini; h <= Math.min(fin, 23); h++) out.push(h);
+    for(let h = r.ini; h < r.fin; h++) out.push(h);
     return out;
   }
   /** Reparte en carriles las citas que se solapan (misma idea del programador: apiladas una al lado de la otra). */
@@ -22681,12 +22833,13 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
 
   function bcPintarCuadricula(columnas, citas, todas, hoy){
     const filaPx = bcFilaPx();
-    const horas = bcHoras(todas);
+    const horas = bcHoras(todas, columnas);
     const base = horas[0] * 60;
     const alto = horas.length * filaPx;
     const esDia = BC.modo === 'dia';
     const n = columnas.length;
     const scroll = document.getElementById('bcScroll');
+    const topPrevio = scroll.scrollTop;   // antes de cambiar alturas
     scroll.style.height = Math.min(alto, 560) + 'px';
     document.getElementById('bcBody').style.height = alto + 'px';
     document.getElementById('bcBody').innerHTML =
@@ -22720,6 +22873,11 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     bcPintarAhora(columnas, horas, filaPx, hoy);
     // posición inicial: cerca de la hora actual (como el programador), una vez por día/modo
     const clave = BC.modo + ':' + BC.fecha;
+    // si el rango cambió con el calendario abierto, se compensa para que el contenido no salte
+    if(BC.scrollKey === clave && BC.scrollBase != null && BC.scrollBase !== base){
+      scroll.scrollTop = Math.max(0, topPrevio + ((BC.scrollBase - base) / 60) * filaPx);
+    }
+    BC.scrollBase = base;
     if(BC.scrollKey !== clave){
       BC.scrollKey = clave;
       const t = new Date(new Date().toLocaleString('en-US', { timeZone:'America/Santiago' }));
@@ -30247,6 +30405,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     await cargarCatalogo();
     sincronizarBarberosDesdeFirestore();
     pintarColumnas();
+    agSuscribirNegocio();   // horario general en vivo; no frena el arranque
 
     document.getElementById('calSub').textContent = fmtFecha(currentDate);
     pintarMiniCal();
@@ -30262,6 +30421,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     }
 
     await pintarSemana();
+    try{ if(agAplicarRango()) renderBlocks(); }catch(e){ console.warn('[agenda rango]', e); }
     marcarHoraActual();
     actualizarStats();
 
