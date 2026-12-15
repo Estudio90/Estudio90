@@ -1244,13 +1244,13 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   .cx-kpi.pvk-azul{background:var(--ap-reservado-tint);border-color:#cfe9f6;}
   .cx-kpi.pvk-ambar{background:#fdf6e8;border-color:#f0e2c4;}
   .cx-kpi.pvk-rosa{background:var(--ap-asiste-tint);border-color:#f6d9f3;}
-  #pvVentas.pv-m2 .cx-table td{padding:9px 13px;}   /* PROVIDENCIA (revisión, 9-dic): solo la vista M2 (.pv-m2); la viva queda con el CSS del vivo */
+  #pvVentas .cx-table td{padding:9px 13px;}
   .cx-filtros-col.pv-fprof{flex:0 1 240px;min-width:200px;} .cx-filtros-col.pv-fchips{flex:1 1 560px;} .cx-filtros-col.pv-fper{flex:0 1 200px;min-width:200px;}
   @media (max-width:900px){
     .cx-filtros-col.pv-fprof,.cx-filtros-col.pv-fchips,.cx-filtros-col.pv-fper{flex:0 0 auto;min-width:0;width:100%;}
-    #pvVentas.pv-m2 .cx-tablebox{overflow-x:auto;}
-    #pvVentas.pv-m2 .cx-table{min-width:560px;}
-    #pvVentas.pv-m2 .cx-table td:nth-child(3),#pvVentas.pv-m2 .cx-table th:nth-child(3){display:table-cell;}
+    #pvVentas .cx-tablebox{overflow-x:auto;}
+    #pvVentas .cx-table{min-width:560px;}
+    #pvVentas .cx-table td:nth-child(3),#pvVentas .cx-table th:nth-child(3){display:table-cell;}
   }
   .pv-user{vertical-align:-3px;margin-right:6px;color:var(--text-mid);}
   @media (max-width:520px){ #pvKpis{grid-template-columns:repeat(2,minmax(0,1fr));} .cx-kpi.pvk{flex-direction:column;align-items:flex-start;gap:8px;padding:12px;} .cx-kpi.pvk .v{font-size:20px;} }
@@ -5654,70 +5654,6 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
 
       <!-- Panel: Ventas -->
       <div id="pvVentas">
-        <!-- Filtro de período (mismo patrón cx-filtros de Propinas/Comisiones).
-             KPIs, historial y paginación usan SIEMPRE este mismo rango, con el
-             día calendario de CHILE completo en ambos extremos. -->
-        <div class="cx-filtros-box" style="margin-bottom:16px;">
-          <div class="cx-filtros-col">
-            <label class="cx-flabel">Período</label>
-            <div class="cx-chips" id="pvChips">
-              <button class="cx-chip" data-pvr="hoy">Hoy</button>
-              <button class="cx-chip" data-pvr="ayer">Ayer</button>
-              <button class="cx-chip" data-pvr="semana">Esta semana</button>
-              <button class="cx-chip on" data-pvr="mes">Este mes</button>
-              <button class="cx-chip" data-pvr="custom">📅 Personalizado</button>
-            </div>
-            <div class="cx-f" id="pvCustomBox" style="display:none;margin-top:10px;">
-              <div class="cx-f"><label>Desde</label><input type="date" id="pvDesde"></div>
-              <div class="cx-f"><label>Hasta</label><input type="date" id="pvHasta"></div>
-              <button class="ctrl-btn primary" id="pvBuscar">Buscar</button>
-            </div>
-          </div>
-          <div class="cx-filtros-col">
-            <label class="cx-flabel">📅 Período seleccionado</label>
-            <div id="pvPeriodoTxt">—</div>
-          </div>
-        </div>
-
-        <div class="cx-kpis">
-          <div class="cx-kpi"><div class="k">Productos vendidos</div><div class="v" id="pvCantidad">0</div></div>
-          <div class="cx-kpi pay"><div class="k">Total en ventas</div><div class="v" id="pvTotal">$0</div></div>
-          <div class="cx-kpi net"><div class="k">Comisiones a profesionales</div><div class="v" id="pvComisiones">$0</div></div>
-        </div>
-
-        <div class="cx-panel">
-          <h3 style="font-size:14px;font-weight:600;margin-bottom:12px;">Vendido en local</h3>
-          <p class="mg-note" style="margin-bottom:12px;">
-            Para ventas de mostrador que no están ligadas a la cita de un barbero.
-          </p>
-          <button class="mg-btn solid" id="pvAgregar" style="margin-top:12px;">+ Agregar venta</button>
-
-          <h3 style="font-size:14px;font-weight:600;margin:22px 0 12px;">Historial de ventas</h3>
-          <div class="cx-tablebox">
-            <table class="cx-table">
-              <thead><tr>
-                <th>Fecha</th><th>Producto</th><th class="r">Cant.</th><th>Origen</th><th class="r">Total</th><th class="r">Comisión</th>
-              </tr></thead>
-              <tbody id="pvTabla"></tbody>
-            </table>
-          </div>
-          <!-- Paginación del historial (20 por página). Los KPIs de arriba
-               SIEMPRE suman el historial completo, nunca solo la página. -->
-          <div id="pvPaginacion" style="display:none; margin-top:14px; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
-            <span class="mg-note" id="pvPagInfo" style="margin:0;"></span>
-            <div style="display:flex; align-items:center; gap:10px;">
-              <button class="ctrl-btn" id="pvPagAnterior">← Anterior</button>
-              <span id="pvPagNum" style="font-size:13px; color:var(--text-low); font-variant-numeric:tabular-nums;"></span>
-              <button class="ctrl-btn" id="pvPagSiguiente">Siguiente →</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- PROVIDENCIA (B19, 9-dic): vista «Ventas» paginada en el servidor (M2/M3). Es una PLANTILLA: el navegador no la muestra ni la
-           ejecuta. Solo se monta en lugar de la vista viva de arriba si la multisucursal está ENCENDIDA (pvCargar). Apagada: la vista viva, sin cambios. -->
-      <template id="pvVentasM2Tpl">
-      <div id="pvVentas" class="pv-m2">
         <!-- Filtros (mismo patrón cx-filtros de Propinas/Comisiones): profesional + período.
              KPIs, historial y paginación usan SIEMPRE el mismo filtro (sucursal del encabezado, profesional y rango),
              con el día calendario de CHILE completo en ambos extremos. -->
@@ -5772,7 +5708,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
             </table>
           </div>
         </div>
-      </template>
+      </div>
+
       <!-- Panel: Catálogo -->
       <div id="pvCatalogo" style="display:none;">
 
@@ -27297,6 +27234,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   /* ---------- Productos: ventas y comisiones ---------- */
   function mostrarProductos(){
     if(barberoBloqueado()) return;
+    /* Productos → Ventas (15-dic): pantalla con estadísticas y cifras financieras = EXCLUSIVA de Administración. Además de que el botón y la barra solo se muestran a ADMIN,
+       la entrada se cierra aquí (cualquier camino: pestañas internas, refresco por cambio de sucursal, barra de navegación). La única excepción es la que ya existía:
+       Recepción con la multisucursal encendida entra solo a «Pedidos online» (MLPag.modoRecepcion le quita la vista de Ventas). El servidor y las reglas también lo exigen. */
+    if(userRole !== 'ADMIN' && !(userRole === 'RECEPTION' && MLSuc.enabled)) return;
     if(MLSinSuc.activo()){ showToast(MLSinSuc.MSG); MLSinSuc.pintar(); return; }   // sin sucursal asignada: ni la estructura de Productos
     ocultarVistasPanel();
     sbCerrarVistaSemana();
@@ -27318,21 +27259,9 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   document.getElementById('btnProductos').addEventListener('click', mostrarProductos);
   document.getElementById('pvVolver').addEventListener('click', pvVolverAgenda);
 
-  /* Historial de ventas de Productos -- paginado (corrección 10-2026).
-     Antes: limit(100) y TODO pintado en una lista interminable, con los KPIs
-     sumando solo esos 100 (truncamiento silencioso). Ahora: UNA consulta trae
-     el historial ordenado por fecha descendente, los KPIs suman SIEMPRE el
-     total completo (requisito duro: nunca solo la página visible), y la tabla
-     pinta 20 por página con Anterior/Siguiente -- al venir todas las filas de
-     la misma lista en memoria, no puede haber duplicados ni omisiones al
-     cambiar de página. (Paginación por cursores de Firestore descartada a
-     propósito: el SDK compat del panel no tiene agregados de suma, así que
-     los KPIs exactos exigen leer el historial igual; una sola consulta es la
-     solución simple y correcta para el volumen real de ventas de productos.) */
-  const PV_POR_PAGINA = 20;
-  let pvVentasTodas = [];
-  let pvVentasFiltradas = [];
-  let pvPagina = 1;
+  /* Historial de ventas de Productos -- paginado en el SERVIDOR de a 10 (M2, 2-dic): `listarVentasProductosPagina` filtra por sucursal (selector del encabezado),
+     profesional y período, busca (producto, cliente o N.º de venta) sobre TODOS los registros y devuelve los totales y los contadores de unidades del filtro completo.
+     Con la multisucursal apagada se usa el mismo callable sin `localId` (mismos datos que antes, sin ventas anuladas). Ver MLPag.ventas (más abajo). */
 
   /** Rango [desde, hasta] ('YYYY-MM-DD') del chip elegido, SIEMPRE en día
    *  calendario de CHILE (TiempoSantiago, igual que cxRango -- jamás
@@ -27352,42 +27281,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     return [document.getElementById('pvDesde').value, document.getElementById('pvHasta').value]; // custom
   }
 
-  /** Día calendario de CHILE en que ocurrió la venta: soldAt (Timestamp,
-   *  ventas nuevas) > createdAt (ISO) convertidos con TiempoSantiago; como
-   *  último recurso el campo `fecha` guardado (histórico sin timestamp). */
-  function pvDiaChileVenta(v){
-    const ms = (v.soldAt && typeof v.soldAt.toMillis === 'function') ? v.soldAt.toMillis()
-      : (v.createdAt ? Date.parse(v.createdAt) : NaN);
-    if(Number.isFinite(ms) && ms > 0) return TiempoSantiago.fechaSantiago(new Date(ms));
-    return v.fecha || '';
-  }
-
-  /** Aplica el rango vigente: KPIs, historial y paginación usan EXACTAMENTE
-   *  el mismo subconjunto; cambiar de rango vuelve a la página 1. */
-  function pvAplicarFiltroVivo(){
-    const chip = document.querySelector('#pvChips .cx-chip.on');
-    const [desde, hasta] = pvRango(chip ? chip.dataset.pvr : 'mes');
-    if(!desde || !hasta || hasta < desde){
-      showToast('Elige un rango de fechas válido');
-      return;
-    }
-    pvVentasFiltradas = pvVentasTodas.filter(v=>{
-      const dia = pvDiaChileVenta(v);
-      return dia >= desde && dia <= hasta;
-    });
-    pvPagina = 1;
-
-    document.getElementById('pvPeriodoTxt').textContent = `${cxFmtFechaCorta(desde)} - ${cxFmtFechaCorta(hasta)}`;
-    // KPIs: SIEMPRE sobre TODO el período elegido, nunca sobre la página visible.
-    // (24-nov) Las ventas ANULADAS siguen en la lista (marcadas «Venta anulada») pero NO suman, igual que los reportes del servidor
-    // (comisionesProductos.js: «venta anulada: nunca suma»).
-    const pvVigentes = pvVentasFiltradas.filter(v=> v.anulada !== true);
-    document.getElementById('pvCantidad').textContent = pvVigentes.reduce((s,v)=> s + (v.qty||0), 0);
-    document.getElementById('pvTotal').textContent = cxClp(pvVigentes.reduce((s,v)=> s + (v.subtotal||0), 0));
-    document.getElementById('pvComisiones').textContent = cxClp(pvVigentes.reduce((s,v)=> s + (v.comision||0), 0));
-
-    pvPintarPagina();
-  }
+  /** Aplica el período/profesional vigentes: totales, historial y paginación usan EXACTAMENTE el mismo filtro; cambiar el filtro vuelve a la página 1. */
+  function pvAplicarFiltro(){ return MLPag.ventas.aplicarFiltro(); }
 
   /** Nombre REAL del profesional de una venta (corrección 10-2026: el panel
    *  solo leía `barberName`, pero las ventas cobradas junto a una cita
@@ -27406,23 +27301,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     return 'Profesional sin identificar';
   }
 
-  async function pvCargarVivo(){
-    const tbody = document.getElementById('pvTabla');
-    tbody.innerHTML = '<tr><td colspan="6" class="cx-empty">Cargando...</td></tr>';
-
-    try{
-      // Catálogo primero: pvNombreProfesional() resuelve por ID contra
-      // cfgBarberos los registros históricos que no guardaron el nombre.
-      await cargarCatalogo();
-      const snap = await db.collection('productSales').orderBy('createdAt','desc').get();
-      pvVentasTodas = snap.docs.map(d=> ({ id:d.id, ...d.data() }));
-    }catch(e){
-      tbody.innerHTML = `<tr><td colspan="6" class="cx-empty">No se pudo cargar: ${escapeHTML(e.message)}</td></tr>`;
-      document.getElementById('pvPaginacion').style.display = 'none';
-      return;
-    }
-    pvAplicarFiltro();
-  }
+  async function pvCargar(){ return MLPag.ventas.abrir(); }
 
   /** «01 dic 2026 · 19:24» (hora de Chile) a partir del instante de la venta; sin instante, la fecha guardada. */
   function pvFechaHoraVenta(v){
@@ -27457,95 +27336,6 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       </tr>`;
   }
 
-  /* PROVIDENCIA (B19, 9-dic): con la multisucursal APAGADA, Productos → Ventas es EXACTAMENTE la vista viva (pvCargarVivo / pvAplicarFiltroVivo,
-     lectura de productSales, 20 por página). Solo ENCENDIDA se monta la vista M2 (plantilla #pvVentasM2Tpl) y se usa MLPag.ventas
-     (listarVentasProductosPagina). Las dos vistas tienen los mismos id: solo una está en la página a la vez; la otra se guarda aparte con sus eventos. */
-  let pvNodoVivo = null, pvNodoM2 = null;
-  function pvModoM2Activo(){ return !!pvNodoM2 && pvNodoM2.isConnected; }
-  function pvPrepararNodoM2(){
-    if(pvNodoM2) return pvNodoM2;
-    const tpl = document.getElementById('pvVentasM2Tpl'); if(!tpl) return null;
-    const n = tpl.content.firstElementChild.cloneNode(true);
-    n.querySelectorAll('#pvChips .cx-chip').forEach(c=>
-      c.addEventListener('click', ()=>{
-        document.querySelectorAll('#pvChips .cx-chip').forEach(x=> x.classList.toggle('on', x===c));
-        document.getElementById('pvCustomBox').style.display = c.dataset.pvr === 'custom' ? 'flex' : 'none';
-        if(c.dataset.pvr === 'custom') return; // espera Desde/Hasta + Buscar
-        const [d,h] = pvRango(c.dataset.pvr);
-        document.getElementById('pvDesde').value = d;
-        document.getElementById('pvHasta').value = h;
-        pvAplicarFiltro();
-      }));
-    n.querySelector('#pvBuscar').addEventListener('click', ()=> pvAplicarFiltro());
-    n.querySelector('#pvAgregar').addEventListener('click', ()=>{ document.getElementById('btnNuevaVentaProducto').click(); });
-    { const [d,h] = pvRango('15d'); n.querySelector('#pvDesde').value = d; n.querySelector('#pvHasta').value = h; }
-    pvNodoM2 = n;
-    return n;
-  }
-  /** Deja en la página la vista que corresponde: M2 si `m2` (multisucursal encendida), la viva si no. Conserva la visibilidad de la pestaña. */
-  function pvUsarVista(m2){
-    const actual = document.getElementById('pvVentas'); if(!actual) return false;   // (Recepción con la multisucursal encendida no tiene esta vista)
-    if(!pvNodoVivo && actual !== pvNodoM2) pvNodoVivo = actual;
-    const quiere = m2 ? pvPrepararNodoM2() : pvNodoVivo;
-    if(!quiere || quiere === actual) return !!quiere;
-    quiere.style.display = actual.style.display;
-    actual.replaceWith(quiere);
-    return true;
-  }
-  async function pvCargar(){
-    if(MLSuc.enabled){ pvUsarVista(true); return MLPag.ventas.abrir(); }
-    pvUsarVista(false);
-    return pvCargarVivo();
-  }
-  function pvAplicarFiltro(){ return pvModoM2Activo() ? MLPag.ventas.aplicarFiltro() : pvAplicarFiltroVivo(); }
-
-  function pvPintarPagina(){
-    const tbody = document.getElementById('pvTabla');
-    const totalRegistros = pvVentasFiltradas.length;
-    const totalPaginas = Math.max(1, Math.ceil(totalRegistros / PV_POR_PAGINA));
-    pvPagina = Math.min(Math.max(1, pvPagina), totalPaginas);
-    const inicio = (pvPagina - 1) * PV_POR_PAGINA;
-    const ventas = pvVentasFiltradas.slice(inicio, inicio + PV_POR_PAGINA);
-
-    const ORIGEN_LABEL = { local: '🏪 Vendido en local', online: '🌐 Sitio web' };
-    tbody.innerHTML = ventas.length ? ventas.map(v=>{
-      const fecha = v.fecha || (v.createdAt ? v.createdAt.slice(0,10) : '—');
-      const origenTxt = v.origen === 'barbero'
-        ? `👤 ${escapeHTML(pvNombreProfesional(v))}`
-        : escapeHTML(ORIGEN_LABEL[v.origen] || v.origen);
-      // (24-nov) Venta anulada: se sigue viendo, marcada, con el total tachado; no suma en los totales de arriba.
-      const anulada = v.anulada === true;
-      const anuladaTxt = anulada ? ' <span style="display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;background:#fdecec;color:#b42318;font-size:12px;font-weight:600;white-space:nowrap;">Venta anulada</span>' : '';
-      return `<tr${anulada ? ' style="opacity:.65"' : ''}>
-        <td>${escapeHTML(fecha)}</td>
-        <td>${escapeHTML(v.productName)}</td>
-        <td class="r">${escapeHTML(v.qty)}</td>
-        <td>${origenTxt}${anuladaTxt}</td>
-        <td class="r">${anulada ? `<s>${cxClp(v.subtotal)}</s>` : cxClp(v.subtotal)}</td>
-        <td class="r">${!anulada && v.comision ? cxClp(v.comision) : '—'}</td>
-      </tr>`;
-    }).join('') : '<tr><td colspan="6" class="cx-empty">No hay ventas de productos en este período.</td></tr>';
-
-    const barra = document.getElementById('pvPaginacion');
-    if(!totalRegistros){
-      barra.style.display = 'none';
-      return;
-    }
-    barra.style.display = 'flex';
-    document.getElementById('pvPagInfo').textContent =
-      `Mostrando ${inicio + 1}–${inicio + ventas.length} de ${totalRegistros} ventas`;
-    document.getElementById('pvPagNum').textContent = `Página ${pvPagina} de ${totalPaginas}`;
-    document.getElementById('pvPagAnterior').disabled = pvPagina <= 1;
-    document.getElementById('pvPagSiguiente').disabled = pvPagina >= totalPaginas;
-  }
-
-  document.getElementById('pvPagAnterior').addEventListener('click', ()=>{
-    if(pvPagina > 1){ pvPagina--; pvPintarPagina(); }
-  });
-  document.getElementById('pvPagSiguiente').addEventListener('click', ()=>{
-    pvPagina++; pvPintarPagina();
-  });
-
   // Filtro de período del historial de Productos (chips + Desde/Hasta).
   document.querySelectorAll('#pvChips .cx-chip').forEach(c=>
     c.addEventListener('click', ()=>{
@@ -27559,7 +27349,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     }));
   document.getElementById('pvBuscar').addEventListener('click', pvAplicarFiltro);
   (function pvInitFechas(){
-    const [d,h] = pvRango('mes');
+    const [d,h] = pvRango('15d');
     document.getElementById('pvDesde').value = d;
     document.getElementById('pvHasta').value = h;
   })();
@@ -29029,7 +28819,6 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       document.head.appendChild(st);
     }
     function crear(){
-      if(!MLSuc.enabled){ const x = $('mlProdProf'); if(x) x.remove(); return false; }   // PROVIDENCIA (B20, 9-dic): apagada, la tarjeta no existe (vista viva)
       if($('mlProdProf')) return true;
       const host = $('pvVentas'); if(!host) return false;
       estilo();
@@ -29107,7 +28896,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       S.cargando = false; pintar();
     }
     /** mostrarProductos(): al entrar a Productos (o a la pestaña Ventas) se crea la tarjeta (solo ADMIN) y se consulta. */
-    function alMostrar(){ if(!admin()) return; if(!crear()) return; if(visible() && S.abierta) cargar(); }
+    function alMostrar(){ if(!admin()) return; crear(); if(visible() && S.abierta) cargar(); }
     if(document.querySelector('.cx-navbtn2[data-pvv="ventas"]')) document.querySelector('.cx-navbtn2[data-pvv="ventas"]').addEventListener('click', ()=>{ if(admin()){ crear(); cargar(); } });
     MLSuc.alCambiar(()=>{ if(admin() && $('mlProdProf') && visible()) cargar(); });
     document.addEventListener('ml-prof-ventas', ()=>{ if(admin() && S.abierta && S.datos) pintar(); });   // resalta la fila del profesional elegido arriba
