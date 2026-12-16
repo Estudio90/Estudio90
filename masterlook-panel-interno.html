@@ -2455,6 +2455,133 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   .pc-ib.save{color:#189d79;border-color:#189d79;}
   .pc-cat-foot{display:flex;align-items:center;justify-content:space-between;margin-top:18px;padding-top:16px;border-top:1px solid var(--border);flex-wrap:wrap;gap:10px;}
   .pc-cat-count{font-size:12.5px;color:var(--text-mid);}
+  /* «Orden en el tótem» (ventana de Productos → Catálogo) */
+  /* Misma tipografía que masterlook.cl: la del sistema (no se descarga ninguna fuente). Tamaños y pesos del sitio, donde 1rem = 16,96px. */
+  /* La lista ocupa lo que quede libre: «Guardar» se ve sin desplazar la ventana. */
+  #modalTotemOrden{width:min(780px, calc(100vw - 32px));max-height:92vh;padding:26px 28px;
+    --ot-cols:minmax(0,1fr) 84px 140px 112px 76px;
+    font-family:ui-sans-serif,system-ui,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";
+    font-weight:400;letter-spacing:-.006em;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;}
+  #modalTotemOrden.open{display:flex;flex-direction:column;}
+  #modalTotemOrden > *{flex:0 0 auto;}
+  #modalTotemOrden .mg-head{gap:12px;margin:0;}
+  #modalTotemOrden .mg-head h3{font-family:inherit;font-size:25.4px;font-weight:700;line-height:1.2;letter-spacing:-.014em;margin:0;}
+  #modalTotemOrden .mg-close{width:34px;height:34px;flex:0 0 34px;font-family:inherit;}
+  #modalTotemOrden .ot-desc{font-size:14.6px;line-height:1.55;color:var(--text-mid);margin:8px 0 14px;}
+  #modalTotemOrden .ot-resumen{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--panel-2);border:1px solid var(--border);border-radius:12px;padding:10px 0;}
+  #modalTotemOrden .ot-dato{display:flex;align-items:center;gap:12px;min-width:0;padding:0 24px;}
+  #modalTotemOrden .ot-dato + .ot-dato{border-left:1px solid var(--border-strong);}
+  #modalTotemOrden .ot-ico{display:flex;align-items:center;justify-content:center;flex:0 0 40px;height:40px;border-radius:10px;background:var(--accent-tint);color:var(--accent);}
+  #modalTotemOrden .ot-dato b{display:block;font-size:22px;font-weight:700;line-height:1.15;color:var(--text-hi);}
+  #modalTotemOrden .ot-rot{display:block;font-size:13.6px;line-height:1.3;color:var(--text-mid);}
+  #modalTotemOrden #otEstado{font-size:12.9px;line-height:1.5;color:var(--text-mid);margin:8px 0 0;}
+  #modalTotemOrden #otEstado:empty{margin:0;}
+  #modalTotemOrden > #otLista{flex:0 1 auto;min-height:170px;overflow-y:auto;margin-top:12px;scroll-padding-top:84px;}
+  #otLista .ot-cols{position:sticky;top:0;z-index:3;background:var(--panel);}
+  #otLista .ot-cols > div{display:grid;grid-template-columns:var(--ot-cols);column-gap:12px;align-items:center;height:36px;padding:0 12px;border:1px solid transparent;border-radius:10px;background:var(--panel-2);font-size:13.6px;font-weight:600;color:var(--text-mid);}
+  #otLista .ot-cols span:not(:first-child){text-align:center;}
+  #otLista .ot-bloque{margin-top:10px;border:1px solid var(--border);border-radius:12px;}
+  #otLista .ot-grupo{position:sticky;top:36px;z-index:2;display:flex;align-items:center;gap:10px;min-height:40px;padding:6px 12px;border-radius:11px 11px 0 0;background:var(--accent-tint);}
+  #otLista .ot-grupo svg{flex:0 0 auto;color:var(--accent);}
+  #otLista .ot-grupo b{font-size:15.3px;font-weight:700;color:var(--text-hi);white-space:nowrap;}
+  #otLista .ot-grupo small{margin-left:auto;font-size:12.2px;line-height:1.4;color:var(--text-mid);text-align:right;}
+  #otLista .ot-agotados .ot-grupo{background:#fff4e0;}
+  #otLista .ot-agotados .ot-grupo svg{color:#b8790a;}
+  #otLista .ot-fila{display:grid;grid-template-columns:var(--ot-cols);column-gap:12px;align-items:center;padding:6px 12px;}
+  #otLista .ot-fila + .ot-fila{border-top:1px solid var(--border);}
+  #otLista .ot-prod{display:flex;align-items:center;gap:12px;min-width:0;}
+  #otLista .ot-foto{width:44px;height:44px;flex:0 0 44px;border:1px solid var(--border);border-radius:8px;object-fit:cover;background:var(--panel-2);}
+  #otLista .ot-nom{min-width:0;font-size:14.6px;font-weight:600;line-height:1.3;color:var(--text-hi);overflow-wrap:anywhere;}
+  #otLista .ot-stock{justify-self:center;font-size:14.6px;font-weight:500;color:var(--text-hi);white-space:nowrap;}
+  #otLista .ot-stock .pc-stock-pill{padding:3px 8px;font-size:11.5px;font-weight:700;color:#946000;}
+  #otLista .ot-et{display:none;}
+  #otLista .ot-fila .ot-rec{justify-self:center;gap:8px;font-size:13.6px;color:var(--text-mid);}
+  #otLista .mg-sw{width:36px;height:20px;}
+  #otLista .mg-sw .mg-sw-track::before{width:16px;height:16px;}
+  #otLista .mg-sw input:checked + .mg-sw-track{background:var(--accent);}
+  #otLista .mg-sw input:checked + .mg-sw-track::before{transform:translateX(16px);}
+  #otLista .mg-sw input:focus-visible + .mg-sw-track{outline:2px solid var(--accent);outline-offset:2px;}
+  #otLista .ot-prio{justify-self:center;}
+  #otLista .ot-botones{display:flex;gap:8px;justify-self:center;}
+  #otLista .pc-ib{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border-radius:8px;font-family:inherit;}
+  #otLista .pc-ib.ot-inicio{width:108px;font-size:13.6px;font-weight:600;white-space:nowrap;color:var(--text-hi);}
+  #otLista .pc-ib:hover:not(:disabled){border-color:var(--accent);color:var(--accent);}
+  #otLista .pc-ib:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
+  #otLista .pc-ib:disabled{opacity:.35;cursor:default;}
+  #otLista input{font-family:inherit;}
+  #otLista .ot-vacio{padding:28px 12px;text-align:center;font-size:13.6px;color:var(--text-mid);}
+  #modalTotemOrden #otMsg{font-size:12.9px;margin:0;color:var(--no);}
+  #modalTotemOrden #otMsg:empty{margin:0;}
+  #modalTotemOrden .ot-pie{margin-top:14px;}
+  #modalTotemOrden .ot-botonera{display:flex;gap:12px;}
+  /* Si la barra de desplazamiento de la lista ocupa lugar (Windows, Mac con ratón), arriba y abajo se angostan lo mismo. */
+  #modalTotemOrden .ot-resumen, #modalTotemOrden .ot-botonera{margin-right:var(--ot-barra,0px);}
+  #modalTotemOrden #otMsg:not(:empty){margin:0 0 8px;}
+  #modalTotemOrden .ot-pie .mg-btn{flex:1 1 0;min-width:0;height:44px;font-size:14.6px;font-weight:700;}
+  /* Teléfono: sin fila de títulos; cada producto en dos líneas. */
+  @media (max-width:720px){
+    #modalTotemOrden{padding:18px 16px 0;max-height:94vh;}
+    #modalTotemOrden .mg-head h3{font-size:22px;}
+    #modalTotemOrden .ot-desc{font-size:13.6px;line-height:1.5;margin:6px 0 10px;}
+    #modalTotemOrden .ot-resumen{padding:8px 0;}
+    #modalTotemOrden .ot-dato{flex-direction:column;gap:4px;padding:0 4px;text-align:center;}
+    #modalTotemOrden .ot-ico{flex:0 0 30px;width:30px;height:30px;border-radius:8px;}
+    #modalTotemOrden .ot-dato b{font-size:19px;}
+    #modalTotemOrden .ot-rot{font-size:12.2px;}
+    #otLista .ot-cols{display:none;}
+    #otLista .ot-cols + .ot-bloque{margin-top:0;}
+    #otLista .ot-grupo{position:static;flex-wrap:wrap;row-gap:2px;padding:8px 10px;}
+    #otLista .ot-grupo small{flex-basis:100%;margin-left:0;text-align:left;}
+    #otLista .ot-fila{grid-template-columns:auto minmax(0,1fr) 74px;grid-template-areas:"prod prod stock" "rec prio orden";column-gap:6px;row-gap:8px;padding:10px;}
+    #otLista .ot-prod{grid-area:prod;gap:10px;}
+    #otLista .ot-stock{grid-area:stock;justify-self:end;font-size:13.6px;}
+    #otLista .ot-et{display:inline;font-weight:400;color:var(--text-mid);}
+    #otLista .ot-fila .ot-rec{grid-area:rec;justify-self:start;gap:6px;font-size:12.9px;}
+    #otLista .ot-prio{grid-area:prio;justify-self:end;}
+    #otLista .ot-botones{grid-area:orden;gap:6px;justify-self:end;}
+    #otLista .ot-stock .pc-stock-pill{padding:3px 5px;}
+    #otLista .pc-ib.ot-inicio{width:auto;padding:0 8px;font-size:12.9px;}
+  }
+  @media (max-width:380px){
+    #modalTotemOrden{padding:16px 12px 0;}
+    #otLista .ot-fila{column-gap:4px;padding:10px 6px;grid-template-columns:auto minmax(0,1fr) 72px;}
+    #otLista .ot-stock .pc-stock-pill{padding:3px 4px;font-size:11px;}
+    #otLista .ot-fila .ot-rec{font-size:12.2px;}
+    #otLista .ot-botones{gap:4px;}
+    #otLista .pc-ib.ot-inicio{padding:0 5px;font-size:12.2px;}
+  }
+  @media (min-width:721px) and (max-width:860px){
+    #modalTotemOrden .ot-dato{gap:10px;padding:0 12px;}
+  }
+  /* Pantallas bajas (portátil): menos aire arriba para que se vean más productos. */
+  @media (min-width:721px) and (max-height:820px){
+    #modalTotemOrden{max-height:96vh;padding:16px 24px;}
+    #modalTotemOrden .mg-head h3{font-size:22px;}
+    #modalTotemOrden .ot-desc{font-size:13.6px;line-height:1.45;margin:4px 0 8px;}
+    #modalTotemOrden .ot-resumen{padding:6px 0;}
+    #modalTotemOrden .ot-ico{flex:0 0 32px;height:32px;}
+    #modalTotemOrden .ot-dato b{font-size:18px;}
+    #modalTotemOrden > #otLista{margin-top:8px;}
+    #modalTotemOrden .ot-pie{margin-top:10px;}
+    #modalTotemOrden .ot-pie .mg-btn{height:40px;}
+    #otLista .ot-bloque{margin-top:8px;}
+    #otLista .ot-grupo{min-height:36px;}
+    #otLista .ot-fila{padding:4px 12px;}
+  }
+  /* Teléfono o pantalla muy baja: se desplaza la ventana entera (no solo la lista) y los botones quedan fijos abajo. */
+  @media (max-width:720px), (max-height:600px){
+    #modalTotemOrden > #otLista{flex:0 0 auto;min-height:0;overflow:visible;scroll-padding-top:0;}
+    #modalTotemOrden .ot-pie{position:sticky;bottom:0;z-index:4;margin-top:8px;padding:10px 0 14px;background:var(--panel);border-top:1px solid var(--border);}
+    #modalTotemOrden{padding-bottom:0;scroll-padding-bottom:112px;}   /* con el teclado, lo enfocado no queda tapado por los botones */
+  }
+  /* Pantalla muy baja: los títulos no quedan pegados arriba (taparían lo enfocado y dejarían poco sitio). */
+  @media (max-height:600px){
+    #otLista .ot-cols, #otLista .ot-grupo{position:static;}
+  }
+  @media (max-width:340px){
+    #otLista .ot-fila{grid-template-areas:"prod prod stock" "rec rec rec" "prio prio orden";}
+    #otLista .ot-prio{justify-self:start;}
+  }
   .pc-pager{display:flex;align-items:center;gap:8px;}
   .pc-pager button{width:32px;height:32px;border:1px solid var(--border);background:#fff;border-radius:8px;cursor:pointer;color:var(--text-hi);font-family:inherit;}
   .pc-pager button:disabled{opacity:.35;cursor:default;}
@@ -5849,6 +5976,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
               </div>
             </div>
             <div class="pc-cat-tools">
+              <button class="mg-btn ghost" id="otAbrir" type="button" style="display:none;flex:0 0 auto;width:auto;padding:9px 14px;white-space:nowrap;">Orden en el tótem</button>
               <div class="pc-search">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>
@@ -7228,6 +7356,38 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     <button class="mg-close" data-close>✕</button>
   </div>
   <div id="fichaContenido"><div class="us-vacio">Cargando...</div></div>
+</div>
+
+<!-- Orden de los productos en el tótem (solo ADMIN) -->
+<div class="mg-modal wide" id="modalTotemOrden">
+  <div class="mg-head">
+    <h3>Orden en el tótem</h3>
+    <button class="mg-close" data-close type="button" aria-label="Cerrar">✕</button>
+  </div>
+  <p class="mg-note ot-desc">El cliente ve primero lo que tiene stock y al final lo agotado. Antes del pago el tótem ofrece hasta 2 recomendados; si el profesional anotó productos en la reserva, van esos. El orden es igual en todas las sucursales; el stock es el de cada una.</p>
+  <div class="ot-resumen">
+    <div class="ot-dato">
+      <span class="ot-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5"/><path d="M12 12v9"/></svg></span>
+      <div><b id="otTotal">–</b><span class="ot-rot">Productos en el tótem</span></div>
+    </div>
+    <div class="ot-dato">
+      <span class="ot-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg></span>
+      <div><b id="otRec">–</b><span class="ot-rot">Recomendados</span></div>
+    </div>
+    <div class="ot-dato">
+      <span class="ot-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg></span>
+      <div><b id="otSin">–</b><span class="ot-rot">Sin stock</span></div>
+    </div>
+  </div>
+  <p class="mg-note" id="otEstado"></p>
+  <div id="otLista"></div>
+  <div class="ot-pie">
+    <p class="mg-note" id="otMsg" role="status"></p>
+    <div class="ot-botonera">
+      <button class="mg-btn ghost" data-close type="button">Cancelar</button>
+      <button class="mg-btn solid" id="otGuardar" type="button" disabled>Guardar</button>
+    </div>
+  </div>
 </div>
 
 <!-- Ajustar stock de un producto -->
@@ -10593,6 +10753,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
    *  al hacer clic despliega el detalle en un popover. Misma fuente de
    *  datos de siempre (productsCache/STOCK_MINIMO), nada nuevo. */
   function pintarStockChips(){
+    if(document.getElementById('modalTotemOrden')?.classList.contains('open')){ try{ otPintar(); }catch(e){ console.warn('[orden tótem]', e); } }
     const wrap = document.getElementById('stockAlertWrap');
     const lista = document.getElementById('stockAlertList');
     if(!wrap || !lista) return;
@@ -11212,6 +11373,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     { const bcf = document.getElementById('btnConfig'); if(bcf) bcf.style.display = rcClientes.admin() ? '' : 'none'; }
     // LOC: «Locales» (sucursales) es solo de administración -- rol de la ficha real (la dueña por UID), no `userRole`; Recepción, profesionales (BARBER) y cualquier otro rol no ven la entrada del menú lateral.
     { const blc = document.getElementById('btnLocales'); if(blc) blc.style.display = rcClientes.admin() ? '' : 'none'; }
+    // «Orden en el tótem» (Productos → Catálogo): solo administración, con el rol de la ficha real.
+    { const bot = document.getElementById('otAbrir'); if(bot) bot.style.display = (userRole === 'ADMIN' && rcClientes.admin()) ? '' : 'none'; }
     // WB: «Bandeja de WhatsApp» (demostración) -- solo administración Y solo en el sitio de pruebas: en producción el botón nunca aparece.
     { const bwb = document.getElementById('btnBandejaWa'); if(bwb) bwb.style.display = (ES_STAGING && rcClientes.admin()) ? '' : 'none'; }
     // WAM: «WhatsApp·Max» es solo de administración -- rol de la ficha real (la dueña por UID), no `userRole`; Recepción, profesionales (BARBER) y cualquier otro rol no ven la entrada del menú lateral.
@@ -12311,7 +12474,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   // Modales que son pantallas administrativas: un BARBER no los abre por
   // ninguna vía (los legítimos para él -- Mi perfil, fotos de
   // cliente, WhatsApp por cliente -- no están en la lista).
-  const MODALES_ADMIN = ['modalArco', 'modalPromos', 'modalMensajeriaWhatsapp', 'modalCodigoBarbero', 'modalRecordatorios'];
+  const MODALES_ADMIN = ['modalArco', 'modalPromos', 'modalMensajeriaWhatsapp', 'modalCodigoBarbero', 'modalRecordatorios', 'modalTotemOrden'];
   function abrirModal(id){
     if(userRole === 'BARBER' && MODALES_ADMIN.indexOf(id) > -1){
       if(typeof showToast === 'function') showToast('Esta sección no está disponible para tu cuenta');
@@ -27911,6 +28074,200 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       if(btnReactivar) btnReactivar.addEventListener('click', ()=> alternarActivoProducto(row.dataset.id));
     });
   }
+
+  /* ---------- «Orden en el tótem» (16-dic-2026; solo ADMIN, y las reglas ya reservan la escritura de settings/negocio a ADMIN) ----------
+   * Un solo campo: settings/negocio.totemProductos = { v:1, orden:[ids], destacados:[ids] }. El documento es público: solo se guardan ids.
+   * Regla de orden, IGUAL que en la app del tótem: con stock antes que agotado; en cada grupo los recomendados primero; luego la posición en
+   * `orden`; luego el nombre. Los productos salen de productsCache (sin lecturas nuevas); al abrir se lee settings/negocio una vez. */
+  const OT = { orden: [], destacados: new Set(), listo: false, guardado: false, guardando: false, seq: 0 };
+  const otEsAdmin = ()=>{ try{ return userRole === 'ADMIN' && rcClientes.admin() === true; }catch(e){ return false; } };
+  /** Campo guardado, o null si no existe o no tiene el formato esperado (entonces vale como si no existiera). */
+  function otLeerCampo(c){
+    if(!c || typeof c !== 'object' || c.v !== 1 || !Array.isArray(c.orden) || !Array.isArray(c.destacados)) return null;
+    const ids = (a)=> [...new Set(a.filter(x=> typeof x === 'string' && x))];
+    return { orden: ids(c.orden), destacados: ids(c.destacados) };
+  }
+  const otNombre = (p)=> String(p.name || '').trim();
+  const otComparar = (a, b)=> a < b ? -1 : (a > b ? 1 : 0);   // misma comparación de texto que la app (no la del idioma del computador)
+  const otAgotado = (p)=> p.agotadoManual === true || !(Math.round(Number(p.stock)) > 0);
+  /** Lo que el tótem muestra: activo, con nombre y precio, y no apagado en la sucursal elegida. */
+  const otEnTotem = (p)=> !!p.id && p.active !== false && !p.apagadoEnSucursal && !!otNombre(p) && precioProductoPanel(p) > 0;
+  const otGrupo = (p)=> (otAgotado(p) ? '1' : '0') + (OT.destacados.has(p.id) ? '0' : '1');
+  /** Agrega al final de `orden` los productos que todavía no están (nuevos, o todos la primera vez), por nombre. */
+  function otCompletar(){
+    const ya = new Set(OT.orden);
+    productsCache.filter(p=> p.id && !ya.has(p.id))
+      .sort((a, b)=> otComparar(otNombre(a), otNombre(b)) || otComparar(a.id, b.id))
+      .forEach(p=> OT.orden.push(p.id));
+  }
+  function otOrdenados(){
+    const pos = new Map(OT.orden.map((id, i)=> [id, i]));
+    return productsCache.filter(otEnTotem).sort((a, b)=> otComparar(otGrupo(a), otGrupo(b)) || (pos.get(a.id) - pos.get(b.id)));
+  }
+  /** 'subir' | 'bajar' | 'inicio', siempre dentro del mismo grupo (así lo que se ve es lo que pasa en el tótem). */
+  function otMover(id, como){
+    const lista = otOrdenados();
+    const p = lista.find(x=> x.id === id);
+    if(!p) return;
+    const grupo = lista.filter(x=> otGrupo(x) === otGrupo(p)).map(x=> x.id);
+    const i = grupo.indexOf(id);
+    const j = como === 'subir' ? i - 1 : (como === 'bajar' ? i + 1 : 0);
+    if(j < 0 || j >= grupo.length || j === i) return;
+    if(como === 'inicio'){
+      OT.orden.splice(OT.orden.indexOf(id), 1);
+      OT.orden.splice(OT.orden.indexOf(grupo[0]), 0, id);
+    } else {
+      const a = OT.orden.indexOf(id), b = OT.orden.indexOf(grupo[j]);
+      [OT.orden[a], OT.orden[b]] = [OT.orden[b], OT.orden[a]];
+    }
+  }
+  const OT_ICONO_SUBIR = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>`;
+  const OT_ICONO_BAJAR = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M18 13l-6 6-6-6"/></svg>`;
+  function otFila(p, i, grupo){
+    const foto = p.photoUrl || (Array.isArray(p.photos) && p.photos[0]) || '';
+    const nombre = escapeHTML(otNombre(p));
+    const stock = otAgotado(p) ? '<span class="pc-stock-pill low">SIN STOCK</span>' : '<span class="ot-et">Stock: </span>' + escapeHTML(p.stock);
+    return `<div class="ot-fila" data-ot-id="${escapeHTML(p.id)}">
+      <div class="ot-prod">${foto ? `<img class="ot-foto" src="${urlSegura(foto)}" alt="">` : '<span class="ot-foto"></span>'}<div class="ot-nom">${nombre}</div></div>
+      <div class="ot-stock">${stock}</div>
+      <label class="cu-tgl ot-rec"><span class="mg-sw"><input type="checkbox" data-ot-rec aria-label="Recomendado: ${nombre}"${OT.destacados.has(p.id) ? ' checked' : ''}><span class="mg-sw-track"></span></span>Recomendado</label>
+      <div class="ot-prio"><button type="button" class="pc-ib ot-inicio" data-ot-mover="inicio" aria-label="Al principio: ${nombre}"${i === 0 ? ' disabled' : ''}>Al principio</button></div>
+      <div class="ot-botones">
+        <button type="button" class="pc-ib" data-ot-mover="subir" title="Subir" aria-label="Subir: ${nombre}"${i === 0 ? ' disabled' : ''}>${OT_ICONO_SUBIR}</button>
+        <button type="button" class="pc-ib" data-ot-mover="bajar" title="Bajar" aria-label="Bajar: ${nombre}"${i === grupo - 1 ? ' disabled' : ''}>${OT_ICONO_BAJAR}</button>
+      </div>
+    </div>`;
+  }
+  const otIcono = (trazo)=> `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${trazo}</svg>`;
+  /** Los tres bloques de la lista (solo presentación; el orden lo da otOrdenados). */
+  const OT_BLOQUES = {
+    recomendados: { titulo: 'Recomendados', nota: 'Van primero; antes del pago se muestran hasta 2.', icono: otIcono('<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>') },
+    disponibles: { titulo: 'Con stock', nota: 'Disponibles, en este orden.', icono: otIcono('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5"/><path d="M12 12v9"/>') },
+    agotados: { titulo: 'Agotados', nota: 'Quedan al final, con «SIN STOCK».', icono: otIcono('<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>') },
+  };
+  const OT_COLUMNAS = '<div class="ot-cols" aria-hidden="true"><div><span>Producto</span><span>Stock</span><span>Recomendado</span><span>Prioridad</span><span>Orden</span></div></div>';
+  /** Indicadores de arriba: mientras no hay lista se ve «–». */
+  function otResumen(total, rec, sin){
+    document.getElementById('otTotal').textContent = total;
+    document.getElementById('otRec').textContent = rec;
+    document.getElementById('otSin').textContent = sin;
+  }
+  /** Stock que se está mostrando (solo se nombra la sucursal con la multisucursal encendida). */
+  function otNotaStock(){
+    if(!MLSuc.enabled) return '';
+    const a = MLSuc.activa();
+    return (a && a !== 'all' && a !== '__ninguna__') ? ' Stock de ' + MLSuc.nombreDe(a) + '.' : ' Estás viendo el stock general: elige una sucursal arriba para ver el suyo.';
+  }
+  function otPintar(){
+    const cont = document.getElementById('otLista');
+    const estado = document.getElementById('otEstado');
+    const boton = document.getElementById('otGuardar');
+    const listo = OT.listo && productsCache.length > 0;
+    boton.disabled = !listo || OT.guardando;
+    boton.textContent = OT.guardando ? 'Guardando...' : 'Guardar';
+    if(!listo){
+      cont.innerHTML = '<div class="ot-vacio">' + (OT.listo ? 'Cargando productos...' : 'Cargando...') + '</div>';
+      estado.textContent = '';
+      otResumen('–', '–', '–');
+      return;
+    }
+    otCompletar();
+    const lista = otOrdenados();
+    const rec = lista.filter(p=> !otAgotado(p) && OT.destacados.has(p.id)).length;
+    const recAgotados = lista.filter(p=> otAgotado(p) && OT.destacados.has(p.id)).length;
+    otResumen(lista.length, rec, lista.filter(otAgotado).length);
+    estado.textContent = ((OT.guardado ? '' : 'Todavía no has guardado un orden: el tótem ordena por nombre y recomienda los dos productos que hoy vienen fijos.')
+      + (recAgotados ? (recAgotados === 1 ? ' 1 recomendado está agotado: no se ofrece antes del pago mientras no tenga stock.' : ` ${recAgotados} recomendados están agotados: no se ofrecen antes del pago mientras no tengan stock.`) : '')
+      + otNotaStock()).trim();
+    const arriba = cont.scrollTop;
+    const activo = document.activeElement;
+    const foco = (activo && cont.contains(activo)) ? { id: activo.closest('.ot-fila')?.dataset.otId, que: activo.dataset.otMover || 'rec' } : null;
+    const porGrupo = {};
+    lista.forEach(p=>{ (porGrupo[otGrupo(p)] = porGrupo[otGrupo(p)] || []).push(p); });
+    const bloques = [];   // los agotados (recomendados o no) van en un mismo bloque
+    Object.keys(porGrupo).sort().forEach(g=>{
+      const tipo = g[0] === '1' ? 'agotados' : (g[1] === '0' ? 'recomendados' : 'disponibles');
+      let b = bloques[bloques.length - 1];
+      if(!b || b.tipo !== tipo) bloques.push(b = { tipo, n: 0, filas: '' });
+      b.n += porGrupo[g].length;
+      b.filas += porGrupo[g].map((p, i)=> otFila(p, i, porGrupo[g].length)).join('');
+    });
+    cont.innerHTML = bloques.length ? OT_COLUMNAS + bloques.map(b=>{
+      const d = OT_BLOQUES[b.tipo];
+      return `<div class="ot-bloque ot-${b.tipo}"><div class="ot-grupo">${d.icono}<b>${d.titulo} (${b.n})</b><small>${d.nota}</small></div>${b.filas}</div>`;
+    }).join('') : '<div class="ot-vacio">No hay productos activos.</div>';
+    cont.scrollTop = arriba;
+    document.getElementById('modalTotemOrden').style.setProperty('--ot-barra', (cont.offsetWidth - cont.clientWidth) + 'px');
+    if(foco && foco.id){
+      const fila = [...cont.querySelectorAll('.ot-fila')].find(f=> f.dataset.otId === foco.id);
+      const el = fila && (foco.que === 'rec' ? fila.querySelector('[data-ot-rec]') : fila.querySelector(`[data-ot-mover="${foco.que}"]:not([disabled])`));
+      if(el) el.focus({ preventScroll:true });
+    }
+  }
+  async function otAbrir(){
+    if(!(await rcClientes.adminPermitido()) || !otEsAdmin()){ showToast('Esta sección es solo de administración'); return; }
+    const mio = ++OT.seq;
+    Object.assign(OT, { orden: [], destacados: new Set(), listo: false, guardado: false, guardando: false });
+    document.getElementById('otMsg').textContent = '';
+    otPintar();
+    document.getElementById('otLista').scrollTop = 0;
+    abrirModal('modalTotemOrden');
+    document.getElementById('modalTotemOrden').scrollTop = 0;
+    try{
+      const snap = await leerSettingsNegocio(true);   // siempre lo último guardado, para no pisarlo
+      if(mio !== OT.seq) return;
+      const campo = otLeerCampo(snap.exists ? (snap.data() || {}).totemProductos : null);
+      if(campo){ OT.orden = campo.orden; OT.destacados = new Set(campo.destacados); OT.guardado = true; }
+      OT.listo = true;
+      otPintar();
+    }catch(e){
+      if(mio !== OT.seq) return;
+      document.getElementById('otLista').innerHTML = '<div class="ot-vacio">No se pudo leer el orden guardado.</div>';
+      document.getElementById('otMsg').textContent = 'No se cambió nada. Cierra esta ventana y vuelve a intentarlo.';
+    }
+  }
+  async function otGuardar(){
+    if(!OT.listo || OT.guardando || !productsCache.length) return;
+    const mio = OT.seq;
+    const msg = document.getElementById('otMsg');
+    msg.textContent = '';
+    OT.guardando = true; otPintar();
+    try{
+      if(!(await rcClientes.adminPermitido()) || !otEsAdmin()){ msg.textContent = 'Solo administración puede guardar el orden.'; return; }
+      if(!productsCache.some(p=> otEnTotem(p) && OT.destacados.has(p.id))){
+        const si = await mgConfirm('No marcaste ningún producto como recomendado: antes del pago el tótem no recomendará productos (salvo los que el profesional haya anotado en la reserva). ¿Guardar así?',
+          { titulo:'Sin recomendados', textoConfirmar:'Guardar así' });
+        if(!si || mio !== OT.seq || !document.getElementById('modalTotemOrden').classList.contains('open')) return;
+      }
+      otCompletar();
+      const orden = OT.orden.slice();
+      const destacados = orden.filter(id=> OT.destacados.has(id));
+      // merge: solo este campo; el resto de settings/negocio queda intacto (las dos listas se reemplazan enteras).
+      await db.collection('settings').doc('negocio').set({ totemProductos: { v: 1, orden, destacados } }, { merge:true });
+      invalidarSettingsNegocio();
+      if(mio === OT.seq && document.getElementById('modalTotemOrden').classList.contains('open')) cerrarModales();
+      showToast('Orden guardado. El tótem lo toma en cerca de un minuto.');
+    }catch(e){
+      msg.textContent = 'No se pudo guardar: ' + (e && e.message || e);
+    }finally{
+      if(mio === OT.seq){ OT.guardando = false; otPintar(); }
+    }
+  }
+  document.getElementById('otAbrir').addEventListener('click', otAbrir);
+  document.getElementById('otGuardar').addEventListener('click', otGuardar);
+  document.getElementById('otLista').addEventListener('click', (e)=>{
+    const b = e.target.closest('[data-ot-mover]');
+    if(!b || b.disabled || !otEsAdmin() || OT.guardando) return;
+    otMover(b.closest('.ot-fila').dataset.otId, b.dataset.otMover);
+    otPintar();
+  });
+  document.getElementById('otLista').addEventListener('change', (e)=>{
+    if(!e.target.matches('[data-ot-rec]')) return;
+    if(!otEsAdmin() || OT.guardando){ otPintar(); return; }
+    const id = e.target.closest('.ot-fila').dataset.otId;
+    if(e.target.checked) OT.destacados.add(id); else OT.destacados.delete(id);
+    otPintar();
+  });
 
   document.getElementById('pcBuscar').addEventListener('input', pintarCatalogoProductos);
   document.getElementById('pcFiltro').addEventListener('change', pintarCatalogoProductos);
