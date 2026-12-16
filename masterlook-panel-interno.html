@@ -5328,7 +5328,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
           <button class="ctrl-btn" id="wmVolver" type="button">← Volver a la agenda</button>
         </div>
       </div>
-      <div class="wm-alertas" id="waAvisoSoloLectura" role="status" hidden><div class="wm-alerta"><span><b>Modo atención.</b> Administración puede tomar chats, responder a mano, pausar y reanudar a MAX. Los ajustes (topes de gasto, avisos de reserva, voz, conocimiento, iniciar conversaciones y plantillas) siguen bloqueados hasta que la administración los habilite.</span></div></div>
+      <div class="wm-alertas" id="waAvisoSoloLectura" role="status" hidden><div class="wm-alerta"><span><b>Modo atención.</b> Administración puede tomar chats, responder a mano, pausar y reanudar a MAX. Los ajustes (topes de gasto, avisos de reserva, conocimiento, iniciar conversaciones y plantillas) siguen bloqueados hasta que la administración los habilite.</span></div></div>
       <div class="wm-tabs" role="tablist" aria-label="Secciones de WhatsApp·Max">
         <button class="wm-tab" type="button" role="tab" id="wmTabResumen" aria-selected="true" data-wm-accion="tab-resumen">Resumen</button>
         <button class="wm-tab" type="button" role="tab" id="wmTabConv" aria-selected="false" data-wm-accion="tab-conversaciones">Conversaciones</button>
@@ -8044,7 +8044,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
      maxConocimientoPanel: solo sus lecturas, cualquier sesión. whatsappPanelAccion (pausar, reanudar): solo Administración. whatsappPanelIntervencion (tomar, devolver, responder, enviar, cancelarEnEspera): Administración y, desde el 13-nov-2026,
      Recepción con el permiso WHATSAPP_CHAT ya comprobado en esta sesión (WX.permitido, ver wxPuedeAtender). Desde el 13-nov-2026 también 'plantilla' (avisos de reserva con plantilla). Siguen bloqueados para TODOS: topes, avisos automáticos, voz, conocimiento, iniciar y transcribir (archivos: ver wxSubir y WA_ARCHIVOS_EQUIPO). */
   (function waCandadoSoloLectura(){
-    const LECTURA = { maxConocimientoPanel: ['resumen','listar','frecuentes','vozConfig','vozMuestras','vozMuestraAudio'], whatsappPanelAccion: ['pausar','reanudar'], whatsappPanelIntervencion: ['tomar','devolver','responder','enviar','cancelarEnEspera','plantilla','abrirReserva'] };   /* 18-nov-2026: 'abrirReserva' (Contactar por WhatsApp desde la reserva; solo lectura en el servidor) */   // Fase B-2 (modo atención) + 13-nov-2026 'plantilla' (avisos de reserva): solo estas acciones (quién puede usarlas: ver la compuerta de abajo); el resto sigue bloqueado
+    const LECTURA = { maxConocimientoPanel: ['resumen','listar','frecuentes','vozConfig','vozMuestras','vozMuestraAudio','vozPrueba','vozConfigurar'], whatsappPanelAccion: ['pausar','reanudar'], whatsappPanelIntervencion: ['tomar','devolver','responder','enviar','cancelarEnEspera','plantilla','abrirReserva'] };   /* 18-nov-2026: 'abrirReserva' (Contactar por WhatsApp desde la reserva; solo lectura en el servidor) */   // Fase B-2 (modo atención) + 13-nov-2026 'plantilla' (avisos de reserva): solo estas acciones (quién puede usarlas: ver la compuerta de abajo); el resto sigue bloqueado
     const original = functions.httpsCallable.bind(functions);
     functions.httpsCallable = function(nombre, opciones){
       const f = original(nombre, opciones);
