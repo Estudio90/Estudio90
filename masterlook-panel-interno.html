@@ -5326,13 +5326,13 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         <div class="cx-panel">
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
             <div style="min-width:0;flex:1 1 320px;">
-              <h3 style="font-size:15px;margin:0 0 4px;">Citas movidas desde el tótem</h3>
-              <p class="cx-sub" style="margin:0 0 14px;">Cada intento de mover la cita de un cliente desde la agenda del tótem queda aquí: quién lo hizo (con su propia clave), cuándo, de qué hora a cuál y si se movió o falló (y por qué). Los más recientes primero.</p>
+              <h3 style="font-size:15px;margin:0 0 4px;">Cambios desde el tótem</h3>
+              <p class="cx-sub" style="margin:0 0 14px;">Cada intento de mover la cita de un cliente desde la agenda del tótem queda aquí: quién lo hizo (con su propia clave), cuándo, de qué hora a cuál y si se movió o falló (y por qué). También aparecen los servicios cambiados o quitados por el encargado, con sus precios. Los más recientes primero.</p>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <select class="mg-input" id="ttMovFiltro" style="width:auto;" aria-label="Filtrar por resultado">
                 <option value="todos">Todos los intentos</option>
-                <option value="exitoso">Solo citas movidas</option>
+                <option value="exitoso">Solo cambios realizados</option>
                 <option value="fallido">Solo intentos fallidos</option>
               </select>
               <button class="sv-btn sv-btn-outline" id="ttMovActualizar" type="button">Actualizar</button>
@@ -5353,6 +5353,18 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
           <div id="ttPausas"></div>
           <p class="mg-note" id="ttMsg" style="min-height:18px;margin:0 0 6px;"></p>
           <div id="ttLista"></div>
+          <div id="ttSello" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
+            <h3 style="font-size:15px;margin:0 0 4px;">Encargado en el tótem (Ñuñoa)</h3>
+            <p class="cx-sub" style="margin:0 0 10px;">Marca arriba «Encargado en el tótem» en una sola persona. Podrá cambiar o quitar servicios de las reservas del día, solo desde el tótem activado con este sello y con su misma clave de 4 números. En su celular, la web y su panel no cambia nada.</p>
+            <p class="mg-note" id="ttSelloEstado" style="margin:0 0 6px;"></p>
+            <p class="mg-note" id="ttSelloMsg" style="min-height:18px;margin:0 0 6px;"></p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button class="sv-btn sv-btn-solid" id="ttSelloGenerar" type="button" disabled>Generar QR de activación</button>
+              <button class="sv-btn sv-btn-outline" id="ttSelloRevocar" type="button" disabled>Revocar sello</button>
+              <button class="sv-btn sv-btn-outline" id="ttSelloActualizar" type="button">Actualizar estado</button>
+            </div>
+            <div id="ttSelloQr"></div>
+          </div>
         </div>
         <div class="cx-panel" id="ttTecnicoBox" style="display:none;margin-top:16px;">
           <h3 style="font-size:15px;margin:0 0 4px;">Código del modo técnico del tótem</h3>
@@ -14646,6 +14658,9 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const admin = esAdmin();
       ['ttClavesBox', 'ttTecnicoBox'].forEach(id=>{ const caja = document.getElementById(id); if(caja) caja.style.display = admin ? '' : 'none'; });
       if(admin) pintarTecnico();
+      quitarQr();
+      mensaje('ttSelloMsg', '');
+      if(admin) cargarEncargado();
       await Promise.all([admin ? cargarClaves() : null, cargarCompras()]);
     }
     /* ----- Claves de los profesionales y pausa del tótem (solo ADMIN) ----- */
@@ -14704,6 +14719,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border);">
           <div style="flex:1 1 180px;min-width:0;"><b>${escapeHTML(x.nombre)}</b>
             <span style="font-size:12px;color:var(--text-low);">· ${escapeHTML(estadoClave(x))}</span></div>
+          ${casillaEncargado(x, i)}
           ${campoSecreto(`data-tt-clave="${i}"`, CLAVE_LARGO, `Nueva clave (${CLAVE_LARGO} números)`, llave)}
           <button class="sv-btn sv-btn-solid" data-tt-guardar="${i}"${ocupado}>${x.tieneClave ? 'Cambiar clave' : 'Asignar clave'}</button>
           ${soloAdmin ? `<button class="sv-btn sv-btn-solid" data-tt-desbloquear="${i}"${ocupado}>Desbloquear</button>` : ''}
@@ -14711,6 +14727,9 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
           ${x.activa ? `<button class="sv-btn sv-btn-outline" data-tt-desactivar="${i}"${ocupado}>Desactivar</button>` : ''}
         </div>`;
       }).join('');
+      cont.querySelectorAll('[data-tt-encargado]').forEach(c=> c.addEventListener('change', ()=>{
+        cambiarEncargado(profesionales[Number(c.dataset.ttEncargado)], c.checked);
+      }));
       cont.querySelectorAll('[data-tt-guardar]').forEach(b=> b.addEventListener('click', ()=>{
         const i = Number(b.dataset.ttGuardar);
         const x = profesionales[i];
@@ -14754,6 +14773,241 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     async function accionClave(x, datos, pregunta, textoOk){
       const hecho = await accionAdmin('clave:' + idPro(x), datos, pregunta, 'Claves del tótem', 'ttMsg', textoOk, 'No se pudo guardar.', pintarClaves);
       if(hecho) await cargarClaves();
+    }
+    /* ----- «Encargado en el tótem» y sello del tótem (16-dic-2026; solo ADMIN, el servidor lo vuelve a validar en adminPermisoEncargado) -----
+     * La casilla solo da o quita el permiso del tótem: no cambia el rol, la clave ni los permisos del profesional. El QR del sello sirve una sola
+     * vez y vence; su texto no se guarda, no se registra ni queda en la página al vencer, ocultarlo o salir de la sección. */
+    const LOCAL_ENCARGADO = 'loc1790717553014';   // Ñuñoa
+    const QR_MAX_MS = 10 * 60 * 1000;
+    let permisos = [], sellos = [];
+    let permisoEstado = 'cargando';               // 'cargando' | 'ok' | 'error'
+    let seqEncargado = 0, qrReloj = null, qrSelloId = null;
+    const llamarEncargado = (datos)=> functions.httpsCallable('adminPermisoEncargado')(datos);
+    const permisoActivo = (barberId)=> permisos.some(p=> p.barberId === barberId && p.activo === true);
+    function casillaEncargado(x, i){
+      if(x.localId && x.localId !== LOCAL_ENCARGADO) return '';   // sin sucursal = agenda propia (Ñuñoa)
+      const lista = permisoEstado === 'ok';
+      return `<label style="display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;${lista ? 'cursor:pointer;' : 'opacity:.55;'}">
+            <input type="checkbox" data-tt-encargado="${i}"${lista && permisoActivo(idPro(x)) ? ' checked' : ''}${lista && !enCurso.has('encargado') ? '' : ' disabled'}> Encargado en el tótem</label>`;
+    }
+    /** Pone las casillas al día sin repintar las filas (así no se borra lo que se esté escribiendo en un campo de clave). */
+    function sincronizarCasillas(){
+      const lista = permisoEstado === 'ok';
+      document.querySelectorAll('#ttLista [data-tt-encargado]').forEach(c=>{
+        const x = profesionales[Number(c.dataset.ttEncargado)];
+        c.checked = lista && !!x && permisoActivo(idPro(x));
+        c.disabled = !lista || enCurso.has('encargado');
+        c.parentElement.style.opacity = lista ? '' : '.55';
+        c.parentElement.style.cursor = lista ? 'pointer' : '';
+      });
+    }
+    function sellosDeLocal(estado){ return sellos.filter(s=> s.localId === LOCAL_ENCARGADO && s.estado === estado); }
+    function pintarSello(){
+      const estado = document.getElementById('ttSelloEstado');
+      const generar = document.getElementById('ttSelloGenerar');
+      const revocar = document.getElementById('ttSelloRevocar');
+      if(!estado || !generar || !revocar) return;
+      const lista = permisoEstado === 'ok';
+      generar.disabled = revocar.disabled = !lista || enCurso.has('sello');
+      if(!lista){
+        estado.textContent = permisoEstado === 'cargando' ? 'Consultando el sello…' : 'El encargado en el tótem no está disponible por ahora.';
+        return;
+      }
+      const activo = sellosDeLocal('activo')[0];
+      estado.textContent = activo ? `Sello: hay un tótem activado${fecha(activo.activadoEn) ? ` desde el ${fecha(activo.activadoEn)}` : ''}.`
+        : (sellosDeLocal('pendiente').length ? 'Sello: hay un QR generado que todavía no se ha leído en el tótem.' : 'Sello: ningún tótem activado.');
+    }
+    async function cargarEncargado(){
+      if(!esAdmin()) return;
+      const mio = ++seqEncargado;
+      if(permisoEstado !== 'ok'){ permisoEstado = 'cargando'; }
+      sincronizarCasillas();
+      pintarSello();
+      try{
+        const r = await llamarEncargado({ accion:'listar' });
+        if(mio !== seqEncargado) return;
+        const d = (r && r.data) || {};
+        if(!Array.isArray(d.permisos) || !Array.isArray(d.sellos)) throw new Error('internal');
+        permisos = d.permisos.filter(p=> p && typeof p.barberId === 'string');
+        sellos = d.sellos.filter(s=> s && typeof s.selloId === 'string');
+        permisoEstado = 'ok';
+        if(qrSelloId && sellos.some(s=> s.selloId === qrSelloId && s.estado !== 'pendiente')){
+          const activado = sellos.some(s=> s.selloId === qrSelloId && s.estado === 'activo');
+          quitarQr();
+          mensaje('ttSelloMsg', activado ? 'El tótem quedó activado.' : 'Ese QR ya no sirve.', !activado);
+        }
+      }catch(e){
+        if(mio !== seqEncargado) return;
+        permisoEstado = 'error'; permisos = []; sellos = [];
+        mensaje('ttSelloMsg', textoError(e, 'No se pudo consultar el encargado del tótem (puede que la función todavía no esté publicada). El resto de esta sección funciona igual.'), true);
+      }
+      sincronizarCasillas();
+      pintarSello();
+    }
+    async function cambiarEncargado(x, marcar){
+      if(!esAdmin() || !x || permisoEstado !== 'ok'){ sincronizarCasillas(); return; }
+      const hecho = await conCandado('encargado', async ()=>{
+        const ok = await mgConfirm(marcar
+          ? `¿Marcar a ${x.nombre} como encargado en el tótem? Podrá cambiar o quitar servicios de las reservas del día en el tótem de Ñuñoa, con su misma clave. Sus permisos en el celular, la web y el panel no cambian.`
+          : `¿Quitar a ${x.nombre} como encargado en el tótem? Deja de poder cambiar servicios de inmediato.`,
+          { titulo:'Encargado en el tótem', textoConfirmar:'Confirmar' });
+        if(!ok) return false;
+        sincronizarCasillas();   // deshabilitadas mientras el servidor responde
+        try{
+          await llamarEncargado(marcar ? { accion:'dar', barberId:idPro(x), localId:LOCAL_ENCARGADO } : { accion:'quitar', barberId:idPro(x) });
+          mensaje('ttMsg', marcar ? `${x.nombre} quedó como encargado en el tótem.` : `${x.nombre} ya no es encargado en el tótem.`);
+          if(marcar && !x.activa) mensaje('ttMsg', `${x.nombre} quedó como encargado, pero no tiene una clave activa: asígnale una para que pueda confirmar en el tótem.`, true);
+        }catch(e){
+          mensaje('ttMsg', textoError(e, 'No se pudo guardar el encargado del tótem.'), true);
+        }
+        return true;
+      });
+      sincronizarCasillas();
+      if(hecho) await cargarEncargado();
+    }
+    /* QR (versión 5, corrección M, modo bytes: hasta 84 caracteres). Se dibuja aquí mismo: el texto nunca sale a otro servicio. */
+    function matrizQr(texto){
+      const bytes = Array.from(String(texto), c=> c.charCodeAt(0));
+      if(!bytes.length || bytes.length > 84 || bytes.some(b=> b > 126)) throw new Error('texto de QR no válido');
+      const N = 37, bits = [];
+      const poner = (v, n)=>{ for(let i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1); };
+      poner(4, 4); poner(bytes.length, 8); bytes.forEach(b=> poner(b, 8));
+      poner(0, Math.min(4, 86 * 8 - bits.length));
+      while(bits.length % 8) bits.push(0);
+      const datos = [];
+      for(let i = 0; i < bits.length; i += 8) datos.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+      for(let k = 0; datos.length < 86; k++) datos.push(k % 2 ? 0x11 : 0xEC);
+      const por = (a, b)=>{ let r = 0; for(let i = 7; i >= 0; i--){ r = ((r << 1) ^ ((r >>> 7) * 0x11D)) & 255; r ^= ((b >>> i) & 1) * a; } return r; };
+      const gen = new Array(24).fill(0); gen[23] = 1;
+      for(let i = 0, raiz = 1; i < 24; i++, raiz = por(raiz, 2)) for(let j = 0; j < 24; j++){ gen[j] = por(gen[j], raiz) ^ (j + 1 < 24 ? gen[j + 1] : 0); }
+      const bloques = [datos.slice(0, 43), datos.slice(43)];
+      const correccion = bloques.map(bl=>{ const r = new Array(24).fill(0); bl.forEach(d=>{ const f = d ^ r.shift(); r.push(0); gen.forEach((g, j)=>{ r[j] ^= por(g, f); }); }); return r; });
+      const todo = [];
+      for(let i = 0; i < 43; i++) bloques.forEach(b=> todo.push(b[i]));
+      for(let i = 0; i < 24; i++) correccion.forEach(b=> todo.push(b[i]));
+      const m = [], fijo = [];
+      for(let y = 0; y < N; y++){ m.push(new Array(N).fill(false)); fijo.push(new Array(N).fill(false)); }
+      const f = (x, y, v)=>{ m[y][x] = !!v; fijo[y][x] = true; };
+      for(let i = 0; i < N; i++){ f(6, i, i % 2 === 0); f(i, 6, i % 2 === 0); }
+      [[3, 3], [N - 4, 3], [3, N - 4]].forEach(([cx, cy])=>{
+        for(let dy = -4; dy <= 4; dy++) for(let dx = -4; dx <= 4; dx++){
+          const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy));
+          if(x >= 0 && x < N && y >= 0 && y < N) f(x, y, d !== 2 && d !== 4);
+        }
+      });
+      for(let dy = -2; dy <= 2; dy++) for(let dx = -2; dx <= 2; dx++) f(30 + dx, 30 + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      const formato = (mascara)=>{
+        let r = mascara; for(let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+        const v = ((mascara << 10) | r) ^ 0x5412, b = (i)=> (v >>> i) & 1;
+        for(let i = 0; i <= 5; i++) f(8, i, b(i));
+        f(8, 7, b(6)); f(8, 8, b(7)); f(7, 8, b(8));
+        for(let i = 9; i < 15; i++) f(14 - i, 8, b(i));
+        for(let i = 0; i < 8; i++) f(N - 1 - i, 8, b(i));
+        for(let i = 8; i < 15; i++) f(8, N - 15 + i, b(i));
+        f(8, N - 8, 1);
+      };
+      formato(0);   // reserva los módulos de formato antes de poner los datos
+      let n = 0;
+      for(let der = N - 1; der >= 1; der -= 2){
+        if(der === 6) der = 5;
+        for(let v = 0; v < N; v++) for(let j = 0; j < 2; j++){
+          const x = der - j, y = ((der + 1) & 2) === 0 ? N - 1 - v : v;
+          if(!fijo[y][x] && n < todo.length * 8){ m[y][x] = ((todo[n >>> 3] >>> (7 - (n & 7))) & 1) === 1; n++; }
+        }
+      }
+      const reglas = [(x, y)=> (x + y) % 2 === 0, (x, y)=> y % 2 === 0, (x)=> x % 3 === 0, (x, y)=> (x + y) % 3 === 0,
+        (x, y)=> (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y)=> (x * y) % 2 + (x * y) % 3 === 0,
+        (x, y)=> ((x * y) % 2 + (x * y) % 3) % 2 === 0, (x, y)=> ((x + y) % 2 + (x * y) % 3) % 2 === 0];
+      const aplicar = (k)=>{ for(let y = 0; y < N; y++) for(let x = 0; x < N; x++) if(!fijo[y][x] && reglas[k](x, y)) m[y][x] = !m[y][x]; };
+      const castigo = ()=>{
+        let p = 0, negros = 0;
+        for(let y = 0; y < N; y++) for(let x = 0; x < N; x++){
+          if(m[y][x]) negros++;
+          if(x + 1 < N && y + 1 < N && m[y][x] === m[y][x + 1] && m[y][x] === m[y + 1][x] && m[y][x] === m[y + 1][x + 1]) p += 3;
+        }
+        for(let a = 0; a < N; a++) for(const linea of [m[a], m.map(f2=> f2[a])]){
+          let largo = 1;
+          for(let i = 1; i <= N; i++){ if(i < N && linea[i] === linea[i - 1]) largo++; else { if(largo >= 5) p += largo - 2; largo = 1; } }
+          const s = linea.map(v=> v ? '1' : '0').join('');
+          for(let i = s.indexOf('1011101'); i >= 0; i = s.indexOf('1011101', i + 1)) if(s.substr(i - 4, 4) === '0000' || s.substr(i + 7, 4) === '0000') p += 40;
+        }
+        return p + 10 * Math.floor(Math.abs(negros * 20 - N * N * 10) / (N * N));
+      };
+      let mejor = 0, menor = Infinity;
+      for(let k = 0; k < 8; k++){ aplicar(k); formato(k); const p = castigo(); if(p < menor){ menor = p; mejor = k; } aplicar(k); }
+      aplicar(mejor); formato(mejor);
+      return m;
+    }
+    function svgQr(texto){
+      const m = matrizQr(texto), N = m.length + 8;   // margen blanco de 4 módulos
+      let d = '';
+      m.forEach((fila, y)=> fila.forEach((v, x)=>{ if(v) d += `M${x + 4} ${y + 4}h1v1h-1z`; }));
+      return `<svg viewBox="0 0 ${N} ${N}" role="img" aria-label="QR de activación del tótem" shape-rendering="crispEdges" style="display:block;width:300px;max-width:100%;height:auto;background:#fff;border-radius:8px;"><path fill="#000" d="${d}"/></svg>`;
+    }
+    function quitarQr(){
+      if(qrReloj){ clearInterval(qrReloj); qrReloj = null; }
+      qrSelloId = null;
+      const cont = document.getElementById('ttSelloQr');
+      if(cont) cont.textContent = '';
+    }
+    function mostrarQr(r){
+      quitarQr();
+      let restante = Number(r.expiraEnMs) - Date.now();
+      if(!(restante > 0 && restante <= QR_MAX_MS)) restante = QR_MAX_MS;   // reloj del computador desfasado
+      const vence = Date.now() + restante;
+      const cont = document.getElementById('ttSelloQr');
+      if(!cont) return;
+      cont.innerHTML = `<div style="margin-top:12px;">${svgQr(r.qr)}
+        <p class="mg-note" style="margin:8px 0 6px;">Léelo ahora con el tótem (Modo técnico). Sirve una sola vez. No le saques foto ni lo envíes. <b data-tt-qr-resta></b></p>
+        <button class="sv-btn sv-btn-outline" type="button" data-tt-qr-ocultar>Ocultar QR</button></div>`;
+      qrSelloId = String(r.selloId || '');
+      cont.querySelector('[data-tt-qr-ocultar]').addEventListener('click', quitarQr);
+      const tic = ()=>{
+        const s = Math.ceil((vence - Date.now()) / 1000);
+        if(!totemVisible()){ quitarQr(); return; }
+        if(s <= 0){ quitarQr(); mensaje('ttSelloMsg', 'El QR venció. Genera uno nuevo.', true); return; }
+        const el = cont.querySelector('[data-tt-qr-resta]');
+        if(el) el.textContent = `Vence en ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}.`;
+      };
+      qrReloj = setInterval(tic, 1000);
+      tic();
+    }
+    async function generarSello(){
+      if(!esAdmin() || permisoEstado !== 'ok') return;
+      await conCandado('sello', async ()=>{
+        if(sellosDeLocal('activo').length && !(await mgConfirm('¿Generar un QR nuevo? Cuando un aparato lo lea, el que hoy tiene el sello deja de servir.', { titulo:'Sello del tótem', textoConfirmar:'Generar QR' }))) return;
+        quitarQr();
+        mensaje('ttSelloMsg', '');
+        pintarSello();
+        try{
+          const r = await llamarEncargado({ accion:'generarSello', localId:LOCAL_ENCARGADO });
+          const d = (r && r.data) || {};
+          if(typeof d.qr !== 'string' || !d.qr) throw new Error('internal');
+          if(totemVisible()) mostrarQr(d);
+        }catch(e){
+          mensaje('ttSelloMsg', textoError(e, 'No se pudo generar el QR.'), true);
+        }
+      });
+      pintarSello();
+      await cargarEncargado();
+    }
+    async function revocarSello(){
+      if(!esAdmin() || permisoEstado !== 'ok') return;
+      const hecho = await conCandado('sello', async ()=>{
+        if(!(await mgConfirm('¿Revocar el sello del tótem de Ñuñoa? El tótem deja de poder cambiar servicios de inmediato y cualquier QR sin leer deja de servir. Para volver a activarlo hay que generar un QR nuevo.', { titulo:'Sello del tótem', textoConfirmar:'Revocar sello' }))) return false;
+        quitarQr();
+        pintarSello();
+        try{
+          const r = await llamarEncargado({ accion:'revocarSello', localId:LOCAL_ENCARGADO });
+          const n = Number(((r && r.data) || {}).revocados) || 0;
+          mensaje('ttSelloMsg', n ? 'Sello revocado.' : 'No había ningún sello que revocar.');
+        }catch(e){
+          mensaje('ttSelloMsg', textoError(e, 'No se pudo revocar el sello.'), true);
+        }
+        return true;
+      });
+      pintarSello();
+      if(hecho) await cargarEncargado();
     }
     /** Pausas de las confirmaciones con clave por tótem (muchos intentos con clave incorrecta). Solo la que pide ADMIN tiene botón. */
     function pintarPausas(){
@@ -15013,6 +15267,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         }));
       const actualizar = document.getElementById('ttActualizarCompras');
       if(actualizar) actualizar.addEventListener('click', ()=>{ cargar(); });
+      [['ttSelloGenerar', generarSello], ['ttSelloRevocar', revocarSello], ['ttSelloActualizar', ()=>{ mensaje('ttSelloMsg', ''); cargarEncargado(); }]].forEach(([id, fn])=>{
+        const boton = document.getElementById(id);
+        if(boton) boton.addEventListener('click', fn);
+      });
       // Al volver a «Servicios y precios» con la sub-pestaña Tótem abierta, se recarga todo (mostrarVistaServicios no toca las sub-pestañas).
       const vista = document.getElementById('vistaServicios');
       if(vista && typeof MutationObserver === 'function'){
@@ -15273,8 +15531,11 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         cont.innerHTML = '<div class="cx-empty">' + (filas.length ? 'No hay registros con ese filtro.' : 'Todavía no se ha intentado mover ninguna cita desde el tótem.') + '</div>';
         return;
       }
+      // Cambios de servicio del encargado: el servidor los anota con este comienzo en `servicio` (la hora no cambia).
+      const RE_SERVICIO = /^(Cambio de servicio|Servicio quitado): /;
+      const deServicio = (f)=> (f.resultado === 'exitoso' && RE_SERVICIO.exec(String(f.servicio || '')) || [])[1] || '';
       const etiqueta = (f)=> f.resultado === 'exitoso'
-        ? '<span style="color:#1e7b4f;font-weight:700;">✓ Movida</span>'
+        ? '<span style="color:#1e7b4f;font-weight:700;">✓ ' + (deServicio(f) === 'Cambio de servicio' ? 'Servicio cambiado' : deServicio(f) || 'Movida') + '</span>'
         : '<span style="color:#b3261e;font-weight:700;">✗ ' + (f.resultado === 'sin_confirmar' ? 'Sin confirmar' : 'Intento fallido') + '</span>'
           + (f.motivo ? '<div style="font-size:12px;color:#57565f;">' + escapeHTML(String(f.motivo)) + '</div>' : '');
       const num = (v)=> Number.isFinite(Number(v)) ? Number(v) : 0;
@@ -15287,9 +15548,11 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
           + '<td style="padding:8px;"><b>' + escapeHTML(String(f.movidoPor || '—')) + '</b></td>'
           + '<td style="padding:8px;">' + escapeHTML(String(f.cliente || '')) + '</td>'
           + '<td style="padding:8px;">' + escapeHTML(String(f.profesional || '')) + '</td>'
-          + '<td style="padding:8px;">' + escapeHTML(String(f.servicio || '')) + '</td>'
+          + '<td style="padding:8px;">' + escapeHTML(String(f.servicio || '').replace(RE_SERVICIO, '')) + '</td>'
           + '<td style="padding:8px;white-space:nowrap;">' + escapeHTML(fechaCorta(f.fecha)) + '</td>'
-          + '<td style="padding:8px;white-space:nowrap;">' + escapeHTML(hhmm(num(f.deMin))) + ' → <b>' + escapeHTML(hhmm(num(f.aMin))) + '</b>' + (f.resultado === 'exitoso' ? '' : ' <span style="font-size:12px;color:#57565f;">(no se movió)</span>') + '</td>'
+          + '<td style="padding:8px;white-space:nowrap;">' + (deServicio(f)
+            ? escapeHTML(hhmm(num(f.deMin))) + ' <span style="font-size:12px;color:#57565f;">(misma hora)</span>'
+            : escapeHTML(hhmm(num(f.deMin))) + ' → <b>' + escapeHTML(hhmm(num(f.aMin))) + '</b>' + (f.resultado === 'exitoso' ? '' : ' <span style="font-size:12px;color:#57565f;">(no se movió)</span>')) + '</td>'
           + '</tr>').join('')
         + '</tbody></table></div>';
     }
