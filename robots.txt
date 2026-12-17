@@ -1,5 +1,33 @@
 User-agent: *
 Disallow: /masterlook-panel-interno.html
+# Rutas que NO son páginas: llamadas de la aplicación que Google lee como texto del código (no se piden nunca a este dominio).
+Disallow: /auth/
+Disallow: /manage/
+Disallow: /reports/
+Disallow: /shop/
+Disallow: /users
+Disallow: /home
+Disallow: /bookings
+Disallow: /booking
+Disallow: /services
+Disallow: /barbers
+Disallow: /availability
+Disallow: /health
+Disallow: /products/
+Disallow: /courses/
+Disallow: /admin/agenda
+Disallow: /admin/week
+Disallow: /admin/bookings/
+Disallow: /admin/reminders/
+Disallow: /admin/database/
+Disallow: /obtenerEstadoPago
+Disallow: /obtenerComprobante
+Disallow: /validarCodigoCheckout
+Disallow: /reagendarReservaToken
+Disallow: /mpCrearPreferencia
+Disallow: /webpayCrearTransaccion
+Disallow: /descargarRecurso
+Disallow: /crearReservaSinAnticipo
 Allow: /
 
 Sitemap: https://masterlook.cl/sitemap.xml

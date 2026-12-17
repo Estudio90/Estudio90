@@ -7,6 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Barba Forte | MASTERLOOK</title>
 <meta name="description" content="Precio $15.990">
+<meta name="robots" content="noindex, nofollow">
 <link rel="canonical" href="https://masterlook.cl/tienda/producto/barba-forte-p1790978604589/">
 <meta property="og:type" content="product">
 <meta property="og:site_name" content="MASTERLOOK">
@@ -28,11 +29,36 @@
 (function () {
   var APP = '/masterlook-sitio.html';
   function respaldo() { location.replace(APP + location.search + location.hash); }
+  // El sitio se escribe ENCIMA de esta página (document.write) y su cabecera se pierde. Se guardan los datos propios de ESTA dirección
+  // (título, descripción, dirección canónica y robots) y se vuelven a poner en la misma tarea, sin esperar ningún dato.
+  function guardar() {
+    var g = { t: document.title };
+    try {
+      var d = document.querySelector('meta[name="description"]'), c = document.querySelector('link[rel="canonical"]'), r = document.querySelector('meta[name="robots"]');
+      g.d = d && d.getAttribute('content'); g.c = c && c.getAttribute('href'); g.r = r && r.getAttribute('content');
+    } catch (e) {}
+    return g;
+  }
+  function fijar(tag, sel, attr, val, nombre) {
+    if (!val) return;
+    var e = document.head.querySelector(sel);
+    if (!e) { e = document.createElement(tag); e.setAttribute(nombre[0], nombre[1]); document.head.appendChild(e); }
+    e.setAttribute(attr, val);
+  }
+  function restituir(g) {
+    try {
+      if (g.t) document.title = g.t;
+      fijar('meta', 'meta[name="description"]', 'content', g.d, ['name', 'description']);
+      fijar('link', 'link[rel="canonical"]', 'href', g.c, ['rel', 'canonical']);
+      fijar('meta', 'meta[name="robots"]', 'content', g.r, ['name', 'robots']);
+    } catch (e) { /* si algo falla, el sitio sigue cargando igual */ }
+  }
   function cargar() {
     try {
+      var g = guardar();
       fetch(APP, { credentials: 'same-origin', cache: 'no-cache' })   // revalida siempre (304 si no cambió): un despliegue nuevo se ve al tiro, sin esperar a que caduque la caché del navegador
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
-        .then(function (h) { document.open(); document.write(h); document.close(); })
+        .then(function (h) { document.open(); document.write(h); document.close(); restituir(g); })
         .catch(respaldo);
     } catch (e) { respaldo(); }
   }

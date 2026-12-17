@@ -11,6 +11,18 @@
      La imagen va con dirección absoluta del dominio real (los rastreadores no aceptan rutas relativas); es un archivo estático público.
      Las direcciones nuevas (/tienda/, /academy/, fichas...) llevan sus propios metadatos en su página de entrada. -->
 <meta name="description" content="Barbería en Ñuñoa y Providencia. Reserva tu hora en línea, con servicios y precios de cada sucursal.">
+<script>
+/* Dirección canónica (y noindex en lo privado) desde el primer instante, SIN esperar datos. Solo lee la ruta: nunca un valor fijo,
+   porque este archivo se escribe sobre TODAS las páginas del sitio. Cada página de entrada además restituye su propio título/descripción. */
+(function(){try{
+  var p=location.pathname.replace(/index\.html$/i,'');
+  if(p==='/masterlook-sitio.html')p='/';
+  var h=document.head,c=h.querySelector('link[rel="canonical"]');
+  if(!c){c=document.createElement('link');c.setAttribute('rel','canonical');h.appendChild(c);}
+  c.setAttribute('href','https://masterlook.cl'+p);
+  if(/^\/(academy\/mis-cursos|mis-productos)\/?$/.test(p)&&!h.querySelector('meta[name="robots"]')){var m=document.createElement('meta');m.setAttribute('name','robots');m.setAttribute('content','noindex, nofollow');h.appendChild(m);}
+}catch(e){}})();
+</script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="MASTERLOOK">
 <meta property="og:title" content="MASTERLOOK — Barbería en Ñuñoa y Providencia">
@@ -10045,7 +10057,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
               return videoIdReal ? `<video class="ac-course-video" data-src="${bunnyPlaylistUrl(videoIdReal)}" muted loop playsinline preload="none"></video>` : (c.photoUrl ? '' : iconoDeCurso(c));
             })()}</div>
         <div class="ac-course-body">
-          <h3><a class="pg-lnk" data-pg-nav href="${urlCurso(c)}">${c.name}</a></h3>
+          <h3>${enlaceNombre(c, urlCurso(c), c.name)}</h3>
           <p>${c.description || 'Curso online, a tu ritmo.'}</p>
           <div class="ac-course-meta">
             <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 5v14l11-7z"/></svg>${clases.length ? clases.length + ' clase' + (clases.length>1?'s':'') + ' en video' : 'Clases en video'}</span>
@@ -11856,7 +11868,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
           <button type="button" class="svc-ver" data-ver-detalle>Ver detalles</button>
         </div>
         <div class="svc-body">
-          <div class="svc-nombre"><a class="pg-lnk" data-pg-nav href="${urlProducto(p)}">${escapeHTML(p.name)}</a></div>
+          <div class="svc-nombre">${enlaceNombre(p, urlProducto(p), escapeHTML(p.name))}</div>
           <div class="svc-desc">${escapeHTML(p.description || '')}</div>
           <button type="button" class="pg-compartir" data-compartir-producto="${escapeHTML(p.id)}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg>Compartir enlace</button>
           <div class="svc-pie">
@@ -12238,6 +12250,12 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   /* Enlaces de las fichas: el id de Firestore va al final para que un cambio de nombre no rompa el enlace. */
   function urlProducto(p){ return '/tienda/producto/' + slugTexto(p.name) + '-' + encodeURIComponent(p.id) + '/'; }
   function urlCurso(c){ return '/academy/' + slugTexto(c.name) + '-' + encodeURIComponent(c.id) + '/'; }
+  /** Productos y cursos de EJEMPLO (CATALOGO_DEMO: p1-p4 y c1-c3) no tienen página real. Mientras llega el catálogo verdadero su nombre se ve igual,
+      pero ya no es un enlace (Google seguía el enlace y encontraba un 404). Con el catálogo real todo queda como siempre. */
+  function enlaceNombre(x, url, texto){
+    if(/^(p[1-4]|c[1-3])$/.test(String(x && x.id))) return '<span class="pg-lnk">' + texto + '</span>';
+    return '<a class="pg-lnk" data-pg-nav href="' + url + '">' + texto + '</a>';
+  }
   function slugLocal(l){ return slugTexto(String(l.nombre || '').replace(/master\s*look\s*\|?/i, '')); }
   function urlLocal(l){ return '/locales/' + slugLocal(l) + '/'; }
   function urlServicio(sv){
@@ -12290,7 +12308,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       if(descripcion) m.setAttribute('content', descripcion);
       let c = document.querySelector('link[rel="canonical"]');
       if(!c){ c = document.createElement('link'); c.setAttribute('rel', 'canonical'); document.head.appendChild(c); }
-      const ruta = location.pathname === '/masterlook-sitio.html' ? '/' : location.pathname;
+      const ruta = location.pathname === '/masterlook-sitio.html' ? '/' : location.pathname.replace(/index\.html$/i, '');
       c.setAttribute('href', 'https://masterlook.cl' + ruta);
     }catch(e){}
   }
@@ -12298,8 +12316,22 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     const r = rutaWebActual();
     const clave = ({ tienda:'tienda', reservar:'reservar', academia:'academia', servicios:'servicios', locales:'locales', contacto:'contacto' })[r.tipo] || '';
     if(r.tipo === 'producto' || r.tipo === 'curso' || r.tipo === 'servicio' || r.tipo === 'local') return;   // lo fija la propia ficha
-    const m = META_SECCIONES[clave] || META_SECCIONES[''];
+    let m = META_SECCIONES[clave] || META_SECCIONES[''];
+    // /academy/cursos/ y /reservar/barbero/<nombre>/ comparten pantalla con otra dirección, pero tienen su propio título y descripción
+    // (los de su página de entrada): no se pisan con los de la sección. Si el profesional aún no se identifica, no se toca el título.
+    if(r.tipo === 'academia' && r.ancla) m = ['Cursos | Academy MASTERLOOK', 'Cursos online de barbería y técnicas profesionales. Elige el tuyo y comienza hoy.'];
+    if(r.tipo === 'reservar' && r.barbero) m = metaProfesional(r.barbero) || [document.title, ''];
     aplicarMetaPagina(m[0], m[1]);
+  }
+  function metaProfesional(valor){
+    try{
+      const b = buscarProfesionalDeEnlace(claveEnlace(valor));
+      if(!b || !b.name) return null;
+      const previa = 'Reserva tu hora con ' + b.name + ' en MASTERLOOK';
+      const d = document.querySelector('meta[name="description"]');
+      const actual = d ? String(d.getAttribute('content') || '') : '';
+      return ['Reserva con ' + b.name + ' | MASTERLOOK', actual.indexOf(previa) === 0 ? actual : previa + '.'];
+    }catch(e){ return null; }
   }
 
   /* ---- navegación interna a una ficha o página ---- */
@@ -13764,7 +13796,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
           ${p.soldOut ? '<span class="st-card-tag agotado">Agotado</span>' : (p.featured ? '<span class="st-card-tag">Bestseller</span>' : '')}
           <button type="button" class="st-ver" data-ver-detalle="${p.id}">Ver detalles</button>
         </div>
-        <h4><a class="pg-lnk" data-pg-nav href="${urlProducto(p)}">${escapeHTML(p.name)}</a></h4>
+        <h4>${enlaceNombre(p, urlProducto(p), escapeHTML(p.name))}</h4>
         <div class="st-card-desc">${escapeHTML(p.description || '')}</div>
         <button type="button" class="pg-compartir" data-compartir-producto="${escapeHTML(p.id)}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg>Compartir enlace</button>
         <div class="st-card-row">

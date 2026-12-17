@@ -6,20 +6,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Peine Plegable 2 en 1 para Barba y Cabello | MASTERLOOK</title>
-<meta name="description" content="Mantén tu estilo impecable donde quiera que vayas. Este peine plegable 2 en 1 combina un peine de dientes finos y otro… · Precio $4.000">
+<meta name="description" content="Mantén tu estilo impecable donde quiera que vayas. Este peine plegable 2 en 1 combina un peine de dientes finos y otro… · Precio $5.000">
 <link rel="canonical" href="https://masterlook.cl/tienda/producto/peine-plegable-2-en-1-para-barba-y-cabello-p1787545451225/">
 <meta property="og:type" content="product">
 <meta property="og:site_name" content="MASTERLOOK">
 <meta property="og:title" content="Peine Plegable 2 en 1 para Barba y Cabello | MASTERLOOK">
-<meta property="og:description" content="Mantén tu estilo impecable donde quiera que vayas. Este peine plegable 2 en 1 combina un peine de dientes finos y otro… · Precio $4.000">
+<meta property="og:description" content="Mantén tu estilo impecable donde quiera que vayas. Este peine plegable 2 en 1 combina un peine de dientes finos y otro… · Precio $5.000">
 <meta property="og:url" content="https://masterlook.cl/tienda/producto/peine-plegable-2-en-1-para-barba-y-cabello-p1787545451225/">
 <meta property="og:image" content="https://firebasestorage.googleapis.com/v0/b/estudio90.firebasestorage.app/o/productPhotos%2Fp1787545451225%2F1787545479626.jpg?alt=media&amp;token=72c077c2-9738-47ff-984b-1d22e716c028">
 <meta property="og:locale" content="es_CL">
-<meta property="product:price:amount" content="4000">
+<meta property="product:price:amount" content="5000">
 <meta property="product:price:currency" content="CLP">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Peine Plegable 2 en 1 para Barba y Cabello | MASTERLOOK">
-<meta name="twitter:description" content="Mantén tu estilo impecable donde quiera que vayas. Este peine plegable 2 en 1 combina un peine de dientes finos y otro… · Precio $4.000">
+<meta name="twitter:description" content="Mantén tu estilo impecable donde quiera que vayas. Este peine plegable 2 en 1 combina un peine de dientes finos y otro… · Precio $5.000">
 <meta name="twitter:image" content="https://firebasestorage.googleapis.com/v0/b/estudio90.firebasestorage.app/o/productPhotos%2Fp1787545451225%2F1787545479626.jpg?alt=media&amp;token=72c077c2-9738-47ff-984b-1d22e716c028">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <meta name="theme-color" content="#d0cfcd">
@@ -28,11 +28,36 @@
 (function () {
   var APP = '/masterlook-sitio.html';
   function respaldo() { location.replace(APP + location.search + location.hash); }
+  // El sitio se escribe ENCIMA de esta página (document.write) y su cabecera se pierde. Se guardan los datos propios de ESTA dirección
+  // (título, descripción, dirección canónica y robots) y se vuelven a poner en la misma tarea, sin esperar ningún dato.
+  function guardar() {
+    var g = { t: document.title };
+    try {
+      var d = document.querySelector('meta[name="description"]'), c = document.querySelector('link[rel="canonical"]'), r = document.querySelector('meta[name="robots"]');
+      g.d = d && d.getAttribute('content'); g.c = c && c.getAttribute('href'); g.r = r && r.getAttribute('content');
+    } catch (e) {}
+    return g;
+  }
+  function fijar(tag, sel, attr, val, nombre) {
+    if (!val) return;
+    var e = document.head.querySelector(sel);
+    if (!e) { e = document.createElement(tag); e.setAttribute(nombre[0], nombre[1]); document.head.appendChild(e); }
+    e.setAttribute(attr, val);
+  }
+  function restituir(g) {
+    try {
+      if (g.t) document.title = g.t;
+      fijar('meta', 'meta[name="description"]', 'content', g.d, ['name', 'description']);
+      fijar('link', 'link[rel="canonical"]', 'href', g.c, ['rel', 'canonical']);
+      fijar('meta', 'meta[name="robots"]', 'content', g.r, ['name', 'robots']);
+    } catch (e) { /* si algo falla, el sitio sigue cargando igual */ }
+  }
   function cargar() {
     try {
+      var g = guardar();
       fetch(APP, { credentials: 'same-origin', cache: 'no-cache' })   // revalida siempre (304 si no cambió): un despliegue nuevo se ve al tiro, sin esperar a que caduque la caché del navegador
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
-        .then(function (h) { document.open(); document.write(h); document.close(); })
+        .then(function (h) { document.open(); document.write(h); document.close(); restituir(g); })
         .catch(respaldo);
     } catch (e) { respaldo(); }
   }
