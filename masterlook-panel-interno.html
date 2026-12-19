@@ -2308,6 +2308,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   /* ===== shell del panel: oculto hasta terminar auth + validación de rol
      (login unificado -- ver onAuthStateChanged) ===== */
   .app.oculto{display:none;}
+  /* P5: apartado que se está renovando al cambiar de sucursal (no se mueve nada; no lo deshace ninguna otra comprobación) */
+  .ml-ms-oculta{visibility:hidden !important;}
   /* 11-dic (v9, confidencialidad financiera): la ficha RESPONDIÓ que esta cuenta ya no es de Administración → no queda NADA del panel a la vista
      (vistas, fila de indicadores, menú, ventanas, avisos, Email Marketing; tampoco lo que se intente abrir después) mientras se recarga con el rol real */
   html.ml-sin-admin body > *{display:none !important;}
@@ -8080,7 +8082,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
      ========================================================================================================================= */
   const MLSuc = (function(){
     const S = { enabled:false, sede:null, uid:null, role:null, staffLocalIds:null, barberLocalId:null, barberFicha:null, ctx:null, activa:null, locales:[], listo:false, confirmado:false, indice:null,
-      corte:null };   // 5-dic (D6): corte de multisucursal/config (pública), en milisegundos; el servidor lo mueve al re-encender
+      corte:null,   // 5-dic (D6): corte de multisucursal/config (pública), en milisegundos; el servidor lo mueve al re-encender
+      prepCtx:null, prepVista:null, prepBarb:[], prepServ:[], prepInv:{}, prepUnsub:[] };   // 18-dic (P0): confirmación del servidor de que la cuenta es ADMIN con la multisucursal apagada; sucursal en preparación que se está viendo (solo esta sesión)
     /** Fecha (Timestamp de Firestore, {seconds}, Date, ms o texto ISO) -> milisegundos; null si no se entiende. */
     function aMs(v){
       if(v == null || v === '') return null;
@@ -8154,6 +8157,70 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       if(sede) return ids.includes(sede);
       return ids.some(id=> operativo(S.locales.find(l=> l.id === id)));
     }
+    /* 18-dic (P0) · ACCESO INTERNO ≠ APERTURA PÚBLICA. Con la multisucursal APAGADA, Administración ve y configura TODA sucursal activa: «Providencia · En preparación · solo Administración».
+       Se habilita SOLO si el servidor lo confirma (`obtenerContextoSucursal` devuelve `esAdmin`+`internas` solo a ADMIN apagada) y hay 2 o más sucursales activas. No guarda nada en el navegador:
+       al entrar siempre se parte en la sede (Ñuñoa). La apertura pública es otro campo («Agenda externa») y NO se toca aquí. */
+    function prepSede(){ return sedeApagada(); }
+    function prepDisponible(){ return !S.enabled && S.role === 'ADMIN' && !!(S.prepCtx && S.prepCtx.esAdmin === true) && internas().length >= 2 && !!prepSede(); }
+    /** Id de la sucursal en preparación que se está mirando, o null (se mira la sede = como hoy). */
+    function prepVista(){
+      const v = S.prepVista;
+      return (v && prepDisponible() && v !== prepSede() && internas().some(l=> l.id === v)) ? v : null;
+    }
+    const prepEtiqueta = (l)=> l && l.agendaExterna === true ? 'En preparación · solo Administración' : 'Sucursal interna';
+    /* 19-dic (permisos por sucursal): lo interno de la sucursal en preparación se lee de su espacio privado, y SOLO mientras se la mira (al volver a la sede se deja de escuchar y se borra de la memoria). */
+    const oyentesPrep = [];
+    function prepDesuscribir(){
+      (S.prepUnsub || []).forEach(f=>{ try{ f(); }catch(e){} });
+      S.prepUnsub = []; S.prepBarb = []; S.prepServ = []; S.prepInv = {};
+    }
+    function prepSuscribir(id){
+      prepDesuscribir();
+      if(!id) return;
+      const base = db.collection('sucursalesPrivadas').doc(id);
+      const falla = (e)=> console.warn('[prep] lectura del espacio privado', e && e.code);
+      const avisar = (que)=> oyentesPrep.forEach(f=>{ try{ f(que); }catch(e){ console.warn('[prep]', e); } });
+      S.prepUnsub.push(base.collection('profesionales').onSnapshot(snap=>{ S.prepBarb = snap.docs.map(d=> ({ ...d.data(), id: d.id })); avisar('b'); }, falla));
+      S.prepUnsub.push(base.collection('servicios').onSnapshot(snap=>{ S.prepServ = snap.docs.map(d=> ({ ...d.data(), id: d.id })); avisar('s'); }, falla));
+      S.prepUnsub.push(base.collection('inventario').onSnapshot(snap=>{ const m = {}; snap.docs.forEach(d=>{ m[d.id] = Number(d.data().stock) || 0; }); S.prepInv = m; avisar('i'); }, falla));
+    }
+    const prepStock = (productId)=> Object.prototype.hasOwnProperty.call(S.prepInv || {}, productId) ? S.prepInv[productId] : undefined;
+    function fijarPrep(id){
+      const nuevo = (id && prepDisponible() && id !== prepSede() && internas().some(l=> l.id === id)) ? id : null;
+      if(nuevo === S.prepVista) return;
+      S.prepVista = nuevo;
+      prepSuscribir(nuevo);
+      pintarPrepSelector();
+      avisarApagada();
+    }
+    function pintarPrepFranja(){
+      const hdr = document.getElementById('mlHeader');
+      let f = document.getElementById('mlPrepFranja');
+      const pv = prepVista();
+      if(!pv || !hdr){ if(f) f.remove(); return; }
+      if(!f){ f = document.createElement('div'); f.id = 'mlPrepFranja'; f.setAttribute('role', 'status'); hdr.insertAdjacentElement('afterend', f); }
+      f.style.cssText = 'position:sticky;top:0;z-index:40;background:#2a2417;color:#f3e3b8;border-bottom:1px solid #6b5a2a;padding:8px 16px;font-size:13px;font-weight:600;text-align:center;';
+      f.textContent = nombreDe(pv) + ': en preparación. Solo Administración. El público sigue reservando por AgendaPro.';
+    }
+    function pintarPrepSelector(){
+      const cab = document.querySelector('.mlhdr-right');
+      if(!cab) return;
+      let wrap = document.getElementById('mlPrepWrap');
+      if(!prepDisponible()){ if(wrap) wrap.remove(); pintarPrepFranja(); return; }
+      asegurarEstilo();
+      if(!wrap){
+        wrap = document.createElement('div'); wrap.id = 'mlPrepWrap'; wrap.className = 'ml-suc-wrap'; wrap.title = 'Sucursal que estás mirando (solo Administración)';
+        wrap.innerHTML = '<span class="ml-suc-ico" aria-hidden="true">📍</span><select id="mlPrepSel" class="ml-suc-sel ml-prep-sel" aria-label="Sucursal"></select>';
+        cab.insertBefore(wrap, cab.firstChild);
+        wrap.querySelector('select').addEventListener('change', e=> fijarPrep(e.target.value === prepSede() ? null : e.target.value));
+      }
+      const sel = wrap.querySelector('select'), sede = prepSede();
+      const html = internas().sort((a,b)=> (a.id === sede ? -1 : 0) - (b.id === sede ? -1 : 0))
+        .map(l=> `<option value="${escapeHTML(l.id)}">${escapeHTML(l.id === sede ? (l.nombre || l.id) : ((l.nombre || l.id) + ' · ' + prepEtiqueta(l)))}</option>`).join('');
+      if(sel.innerHTML !== html) sel.innerHTML = html;
+      sel.value = prepVista() || sede;
+      pintarPrepFranja();
+    }
     /** Devuelve el MISMO arreglo si no se excluye nada (así, con los datos de hoy, todo queda idéntico a antes). */
     const filtrarIgual = (lista, fn)=>{ const f = lista.filter(fn); return f.length === lista.length ? lista : f; };
     const oyentes = [];
@@ -8207,14 +8274,14 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     function filtrar(lista){ return S.enabled ? lista.filter(pasa) : lista; }
     /** Encendida: las fichas de la sucursal activa (sin localId: histórica = sede, D1). APAGADA (D3): todas salvo las de otra sucursal explícita. */
     function filtrarBarberos(lista){
-      if(!S.enabled) return filtrarIgual(lista, fichaVisibleApagada);
+      if(!S.enabled){ const pv = prepVista(); if(pv) return lista.filter(b=> typeof b.localId === 'string' && b.localId.trim() === pv); return filtrarIgual(lista, fichaVisibleApagada); }   // 18-dic (P0): mirando una sucursal en preparación = solo sus fichas
       const a = activa();
       if(a === 'all') return lista;
       if(a === '__ninguna__') return [];
       return lista.filter(b=> localDeFicha(b) === a);
     }
     function filtrarServicios(lista){
-      if(!S.enabled) return filtrarIgual(lista, servicioVisibleApagado);
+      if(!S.enabled){ const pv = prepVista(); if(pv) return lista.filter(s=> Array.isArray(s.localIds) && s.localIds.includes(pv)); return filtrarIgual(lista, servicioVisibleApagado); }   // 18-dic (P0)
       const a = activa();
       if(a === 'all') return lista;
       if(a === '__ninguna__') return [];
@@ -8287,7 +8354,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const cab = document.querySelector('.mlhdr-right');
       if(!cab) return;
       let wrap = document.getElementById('mlSucursalWrap');
-      if(!visible()){ if(wrap) wrap.remove(); return; }
+      if(!visible()){ if(wrap) wrap.remove(); pintarPrepSelector(); return; }
+      pintarPrepSelector();   // 18-dic (P0): encendida, el selector de preparación no existe
       asegurarEstilo();
       if(!wrap){
         wrap = document.createElement('div'); wrap.id = 'mlSucursalWrap'; wrap.className = 'ml-suc-wrap'; wrap.title = 'Sucursal activa';
@@ -8309,7 +8377,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
           + '.ml-suc-sel:focus{outline:2px solid var(--accent,#7c3aed);outline-offset:1px}'
           + '.b-suc{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--text-mid);font-weight:600}'
           + '.ml-suc-tag{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.03em;border:1px solid var(--border);border-radius:999px;padding:1px 7px;margin-left:6px;color:var(--text-mid);white-space:nowrap}'
-          + '@media (max-width:700px){.ml-suc-wrap .ml-suc-ico{display:none}.ml-suc-sel{max-width:130px}}';
+          + '.ml-prep-sel{max-width:380px}'
+          + '@media (max-width:700px){.ml-suc-wrap .ml-suc-ico{display:none}.ml-suc-sel{max-width:130px}.ml-prep-sel{max-width:190px}}';
         document.head.appendChild(st);
       }
     }
@@ -8376,6 +8445,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
             await aplicarCfg({ enabled: true, sedePrincipalId: d.sedePrincipalId, multisucursalDesde: g ? g.multisucursalDesde : null });
           } else {
             try{ localStorage.removeItem(CFG_CLAVE); }catch(e){}
+            S.prepCtx = (d.esAdmin === true && Array.isArray(d.internas)) ? { esAdmin: true, sedeApagada: d.sedeApagada || null, internas: d.internas } : null;   // 18-dic (P0): solo ADMIN recibe `internas`
             await aplicarCfg({ enabled: false, sedePrincipalId: d.sedePrincipalId });
           }
         }catch(e){
@@ -8414,6 +8484,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     }
     return { iniciar, pasa, filtrar, filtrarBarberos, filtrarServicios, activa, opciones, visible, fijar, etiquetaDe, nombreDe, mostrarEtiquetas, localParaNuevo, paramLocal, permitidas, propios, lidDe,
       localDeFicha, pasaReserva, lidReserva, fichaDeReserva, internas, sedeApagada, fichaVisibleApagada, servicioVisibleApagado, asegurarEstilo,
+      prepDisponible, prepVista, fijarPrep, prepSede,   // 18-dic (P0)
+      prepBarb: ()=> S.prepBarb || [], prepServ: ()=> S.prepServ || [], prepStock, alPrepDatos(f){ oyentesPrep.push(f); },   // 19-dic: espacio privado
       acotar, calIdsActiva, alCambiar(f){ oyentes.push(f); }, alCambiarApagada(f){ oyentesApagada.push(f); }, recalcular, get enabled(){ return S.enabled; }, get sede(){ return S.sede; }, get puedeTodas(){ return puedeTodas(); } };
   })();
 
@@ -8443,6 +8515,116 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     return { activo, pintar, MSG };
   })();
   MLSuc.alCambiar(()=> MLSinSuc.pintar());
+  /* 18-dic (P0) · Mirando una sucursal EN PREPARACIÓN (solo Administración, multisucursal apagada), las secciones OPERATIVAS (agenda, reservas, caja, ventas, abonos, canceladas,
+     estadísticas, comisiones, propinas, clientes, WhatsApp, resumen) no existen todavía para esa sucursal: muestran «En preparación» y NO consultan nada (ni lecturas con su alcance, ni mezcla
+     con las cifras de Ñuñoa). Con Ñuñoa elegida (o con la multisucursal encendida) estas funciones son EXACTAMENTE las de siempre. */
+  const MLPrep = (function(){
+    const OPERATIVAS = ['vistaAgenda', 'vistaResumenVentas', 'vistaAbonos', 'vistaCanceladas', 'vistaPropinas', 'vistaVentas', 'vistaComisiones', 'vistaIntelligence', 'vistaClientes', 'vistaBandejaWa', 'vistaWhatsappMax'];
+    const ID = 'vistaPrepOperativa';
+    function tarjeta(){
+      let c = document.getElementById(ID);
+      if(c) return c;
+      c = document.createElement('div'); c.id = ID; c.style.display = 'none';
+      c.style.cssText = 'display:none;max-width:720px;margin:48px auto;padding:28px 24px;border:1px solid var(--border,#3a3a3a);border-radius:14px;text-align:center;';
+      const ref = document.getElementById('vistaAgenda');
+      (ref && ref.parentNode ? ref.parentNode : document.body).insertBefore(c, ref || null);
+      return c;
+    }
+    /** Cubre la sección: oculta todo y muestra la tarjeta. No pide nada a la base. */
+    function cubrir(){
+      const pv = MLSuc.prepVista(); if(!pv) return false;
+      ocultarVistasPanel();
+      try{ sbCerrarVistaSemana(); }catch(e){}
+      const kpi = document.getElementById('kpiRow'); if(kpi) kpi.style.display = 'none';
+      try{ ocultarFlotante(true); }catch(e){}
+      const c = tarjeta();
+      c.innerHTML = '<div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-mid,#999);margin-bottom:8px;">' + escapeHTML(MLSuc.nombreDe(pv)) + ' · En preparación · solo Administración</div>'
+        + '<div style="font-size:20px;font-weight:700;margin-bottom:10px;">Esta sección se activa con la operación interna</div>'
+        + '<p style="margin:0 0 6px;color:var(--text-mid,#999);">Por ahora ' + escapeHTML(MLSuc.nombreDe(pv)) + ' se prepara por dentro: profesionales, servicios, precios, horarios, inventario, usuarios y permisos.</p>'
+        + '<p style="margin:0 0 18px;color:var(--text-mid,#999);">Los clientes siguen reservando por AgendaPro. Aquí no se muestran citas ni cifras.</p>'
+        + '<button type="button" class="sv-btn sv-btn-outline" id="mlPrepVolver">Volver a ' + escapeHTML(MLSuc.nombreDe(MLSuc.prepSede())) + '</button>';
+      c.style.display = '';
+      const b = document.getElementById('mlPrepVolver'); if(b) b.addEventListener('click', ()=> MLSuc.fijarPrep(null));
+      return true;
+    }
+    /** Envuelve una sección operativa: en preparación la cubre y no llama a la original (cero lecturas); si no, la original tal cual. */
+    function envolver(orig){
+      return function(){
+        if(MLSuc.prepVista()){ cubrir(); return Promise.resolve(); }
+        return orig.apply(this, arguments);
+      };
+    }
+    const visible = ()=>{ const c = document.getElementById(ID); return !!c && c.style.display !== 'none'; };
+    /** Red de seguridad: si una sección operativa llega a mostrarse (p. ej. por un enlace interno) mientras se mira la sucursal en preparación, se cubre. */
+    function vigilar(){
+      if(typeof MutationObserver === 'undefined') return;
+      const mo = new MutationObserver(()=>{
+        if(!MLSuc.prepVista()) return;
+        for(const id of OPERATIVAS){ const e = document.getElementById(id); if(e && e.style.display !== 'none' && getComputedStyle(e).display !== 'none'){ cubrir(); return; } }
+      });
+      OPERATIVAS.forEach(id=>{ const e = document.getElementById(id); if(e) mo.observe(e, { attributes:true, attributeFilter:['style'] }); });
+    }
+    return { cubrir, envolver, visible, vigilar, OPERATIVAS };
+  })();
+  /* 19-dic (permisos por sucursal) · ESPACIO PRIVADO. Mirando una sucursal en preparación, `db.collection('barbers')` y `db.collection('services')` apuntan al espacio privado de ESA sucursal: todo el panel que ya
+     leía/escribía esas colecciones (crear, editar, borrar, asignar profesionales a servicios, fotos) funciona igual pero sobre `sucursalesPrivadas/{id}/profesionales|servicios`. Con la sede elegida (o con la
+     operación interna encendida) `prepVista()` es null y TODO apunta a las colecciones de siempre: Ñuñoa no cambia. */
+  (function(){
+    const original = db.collection.bind(db);
+    db.collection = function(nombre){
+      const pv = MLSuc.prepVista();
+      if(pv && nombre === 'barbers') return original('sucursalesPrivadas').doc(pv).collection('profesionales');
+      if(pv && nombre === 'services') return original('sucursalesPrivadas').doc(pv).collection('servicios');
+      return original(nombre);
+    };
+  })();
+  var _barCompartido = null, _svcCompartido = null;   // lo último leído de las colecciones compartidas (sin lo privado)
+  MLSuc.alPrepDatos((que)=>{
+    if(!MLSuc.prepVista()) return;
+    try{
+      if(que === 'b' && _barCompartido){ cfgBarberosTodos = _barCompartido.concat(MLSuc.prepBarb()); cfgBarberos = MLSuc.filtrarBarberos(cfgBarberosTodos); sincronizarBarberosDesdeFirestore(); }
+      else if(que === 's' && _svcCompartido){ cfgServiciosTodos = _svcCompartido.concat(MLSuc.prepServ()); cfgServicios = MLSuc.filtrarServicios(cfgServiciosTodos); }
+      else if(que === 'i'){ if(typeof msProductosDeSucursal === 'function' && typeof productsCrudos !== 'undefined'){ productsCache = msProductosDeSucursal(productsCrudos); pintarStockChips(); pintarProductChips(); } }
+      refrescarSelectsCatalogo();
+      msRefrescarVistaActiva();
+    }catch(e){ console.warn('[prep] datos privados', e); }
+  });
+  // Las funciones de cada sección operativa se envuelven AQUÍ (antes de que los botones del menú guarden su referencia).
+  mostrarResumenVentas = MLPrep.envolver(mostrarResumenVentas);
+  mostrarAbonos = MLPrep.envolver(mostrarAbonos);
+  mostrarCanceladas = MLPrep.envolver(mostrarCanceladas);
+  mostrarPropinas = MLPrep.envolver(mostrarPropinas);
+  mostrarVentas = MLPrep.envolver(mostrarVentas);
+  mostrarComisiones = MLPrep.envolver(mostrarComisiones);
+  mostrarIntelligence = MLPrep.envolver(mostrarIntelligence);
+  mostrarClientes = MLPrep.envolver(mostrarClientes);
+  mostrarVistaBandejaWa = MLPrep.envolver(mostrarVistaBandejaWa);
+  mostrarVistaWhatsappChat = MLPrep.envolver(mostrarVistaWhatsappChat);
+  mostrarVistaWhatsappMax = MLPrep.envolver(mostrarVistaWhatsappMax);
+  irAlInicio = MLPrep.envolver(irAlInicio);
+  volverAgenda = MLPrep.envolver(volverAgenda);
+  // Al cambiar la sucursal que se MIRA (solo apagada; no cuando cambian otras cosas): se recalculan los productos; si había una sección operativa abierta se cubre; si se vuelve a la sede y la
+  // tarjeta estaba a la vista, se regresa a la agenda de siempre; y la sección de configuración que esté abierta (Profesionales, Servicios, Productos, Horario, Locales, Usuarios) se vuelve a pintar
+  // con lo de la sucursal nueva (después de que el otro oyente vuelva a filtrar fichas y servicios).
+  let prepPrevia = null;
+  MLSuc.alCambiarApagada(()=>{
+    const pv = MLSuc.prepVista();
+    if(pv === prepPrevia) return;
+    prepPrevia = pv;
+    if(!pv){   // 19-dic: de vuelta en la sede: las listas son solo las compartidas de siempre
+      try{ if(_barCompartido){ cfgBarberosTodos = _barCompartido.slice(); cfgBarberos = MLSuc.filtrarBarberos(cfgBarberosTodos); sincronizarBarberosDesdeFirestore(); } if(_svcCompartido){ cfgServiciosTodos = _svcCompartido.slice(); cfgServicios = MLSuc.filtrarServicios(cfgServiciosTodos); } }catch(e){ console.warn('[prep] volver a la sede', e); }
+    }
+    try{ if(typeof msProductosDeSucursal === 'function' && typeof productsCrudos !== 'undefined'){ productsCache = msProductosDeSucursal(productsCrudos); pintarStockChips(); pintarProductChips(); } }catch(e){ console.warn('[prep] productos', e); }
+    setTimeout(()=>{
+      try{
+        if(pv){
+          for(const id of MLPrep.OPERATIVAS){ const e = document.getElementById(id); if(e && e.style.display !== 'none' && getComputedStyle(e).display !== 'none'){ MLPrep.cubrir(); return; } }
+          msRefrescarVistaActiva();
+        } else if(MLPrep.visible()) irAlInicio();
+        else msRefrescarVistaActiva();
+      }catch(e){ console.warn('[prep] vista', e); }
+    }, 0);
+  });
   /* Resumen de Ventas (2-dic, dueña): con la multisucursal ENCENDIDA la sucursal se elige SOLO en el selector del encabezado. Los selectores «Locales» heredados de producción
      (#rvLocal arriba y la columna «Locales» de filtros, #rvLocal2; no filtran nada) se OCULTAN y se indica la sucursal con un texto discreto bajo el subtítulo.
      Apagado: todo exactamente como en producción. */
@@ -8460,6 +8642,40 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     if(!t && sub){ t = document.createElement('p'); t.id = 'rvSucursalTxt'; t.className = 'rv-sub'; t.style.cssText = 'margin-top:2px;font-weight:600;'; sub.insertAdjacentElement('afterend', t); }
     if(t) t.textContent = txt;
   });
+
+  /* Montos que no caben en su tarjeta (2-dic, dueña): la letra se achica SOLO cuando el número no cabe (misma tipografía, mismo diseño; nada cambia si cabe).
+     Se aplica a las cifras de las tarjetas del panel. No pide nada al servidor ni cambia ningún número. */
+  (function mlAjusteMontos(){
+    const SEL = '.rv-kpi-value-lg,.rv-kpi-value,.kpi-value,.cx-kpi .v,.wk-stat b,.wm-cifra,.wm-mini b,#bdRoot .bd-card .v,#bdRoot .bd-total .v,#bdRoot .bd-stat-v';
+    const MIN = 12;
+    /** Ancho disponible = el contenido de la tarjeta (el padre sin su relleno); la cifra no se puede cortar en dos líneas, así que si es más ancha, se achica. */
+    function disponible(el){
+      const p = el.parentElement; if(!p) return el.clientWidth;
+      const cs = getComputedStyle(p);
+      const caja = p.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      let libre = Math.min(el.clientWidth || caja, caja);
+      // En las tarjetas angostas (icono + texto) la columna del texto crece con la cifra: además se mide hasta el borde de la TARJETA.
+      const t = el.closest('.rv-kpi-block, .cx-kpi');
+      if(t){ const hasta = t.getBoundingClientRect().right - (parseFloat(getComputedStyle(t).paddingRight) || 0) - el.getBoundingClientRect().left; if(hasta > 0) libre = Math.min(libre, hasta); }
+      return libre;
+    }
+    function ajustar(el){
+      if(!el.offsetParent) return;
+      el.style.fontSize = '';
+      const ancho = disponible(el);
+      if(!(ancho > 0) || el.scrollWidth <= ancho + 1) return;
+      const base = parseFloat(getComputedStyle(el).fontSize) || 16;
+      let px = Math.max(MIN, Math.floor(base * ancho / el.scrollWidth));
+      el.style.fontSize = px + 'px';
+      while(px > MIN && el.scrollWidth > disponible(el) + 1){ px -= 1; el.style.fontSize = px + 'px'; }
+    }
+    let pend = false;
+    const correr = ()=>{ pend = false; document.querySelectorAll(SEL).forEach(ajustar); };
+    const programar = ()=>{ if(!pend){ pend = true; requestAnimationFrame(correr); } };
+    new MutationObserver(programar).observe(document.body, { childList:true, subtree:true, characterData:true });
+    window.addEventListener('resize', programar);
+    window.mlAjustarMontos = correr;   // para pruebas
+  })();
 
   /**
    * Crea una cuenta real de acceso (Firebase Auth) para un miembro del equipo,
@@ -8710,7 +8926,9 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     'vistaComisiones', 'vistaCursos', 'vistaHorarios', 'vistaIntelligence',
     'vistaLocales', 'vistaProductos', 'vistaProfesionales', 'vistaPropinas', 'vistaResumenVentas',
     'vistaServicios', 'vistaSuscripciones', 'vistaTestimonios', 'vistaUsuarios', 'vistaVentas', 'vistaBandejaWa', 'vistaWhatsappMax', 'vistaEmailMarketing',
+    'vistaPrepOperativa',   // 18-dic (P0): tarjeta «En preparación» (la oculta ocultarVistasPanel como a las demás)
   ];
+  MLPrep.vigilar();
   /** Oculta TODAS las vistas de sección. Cada mostrarX() la llama y después
    *  muestra solo la suya (y ajusta lo suyo: kpiRow, tarjeta flotante, etc.). */
   /** Email marketing dentro del panel (3-dic). Solo ADMIN (mismo criterio de siempre; la página embebida vuelve a
@@ -8861,7 +9079,61 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     ocultarFlotante(false);
   }
 
+  /* 3-dic (dueña: «conserva la posición y el estado»): cada apartado recuerda dónde quedó la página y al volver se muestra ahí mismo, sin
+   * animación; la primera vez se abre arriba (antes heredaba la posición del apartado anterior). Solo la posición de desplazamiento: ningún dato.
+   * Si el contenido todavía no alcanza esa altura, se reintenta mientras crece (hasta 2 s) salvo que la persona ya se haya movido. */
+  const POS_VISTAS = {};
+  let posPendiente = null, posClaveActual = null, posOrigen = '', posUltimaY = null;
+  // Contenedores que usan VARIOS apartados (p. ej. Comisiones › Profesionales y › Comisiones barberos): la posición se recuerda por apartado,
+  // es decir, por el botón de menú/barra con que se abrió. El resto de las vistas, por su id.
+  const POS_COMPARTIDAS = new Set(['vistaComisiones', 'vistaVentas', 'vistaWhatsappMax', 'vistaProductos']);
+  document.addEventListener('click', (e)=>{
+    const b = e.target && e.target.closest ? e.target.closest('.menu-panel-item[id], [data-mlnav]') : null;
+    if(b) posOrigen = b.id || ('nav:' + b.getAttribute('data-mlnav'));
+  }, true);
+  const posClave = (id)=> POS_COMPARTIDAS.has(id) ? id + '|' + posOrigen : id;
+  /** Clave de la vista visible ahora. La vista con que abre el panel (Agenda o la del profesional) nunca pasó por el observador: se registra aquí. */
+  function posClaveVisible(){
+    const a = vistaPanelVisible();
+    if(!a || a === 'vistaEmailMarketing') return null;
+    if(!posClaveActual || posClaveActual.split('|')[0] !== a) posClaveActual = POS_COMPARTIDAS.has(a) ? a + '|' : a;
+    return posClaveActual;
+  }
+  function vistaPanelVisible(){
+    for(const id of VISTAS_PANEL){ const el = document.getElementById(id); if(el && el.style.display !== 'none' && getComputedStyle(el).display !== 'none') return id; }
+    return null;
+  }
+  function posIr(y){ try{ window.scrollTo({ top:y, left:0, behavior:'instant' }); }catch(e){ window.scrollTo(0, y); } posUltimaY = window.scrollY; }
+  function posReintentar(){
+    const p = posPendiente; if(!p) return;
+    if(Date.now() > p.hasta || vistaPanelVisible() !== p.id){ posPendiente = null; return; }
+    posIr(p.y); if(Math.abs(window.scrollY - p.y) <= 2) posPendiente = null;
+  }
+  ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach(ev=> window.addEventListener(ev, ()=>{ posPendiente = null; }, { passive:true, capture:true }));
+  // Guardado continuo (también cubre los botones «Volver», que no pasan por ocultarVistasPanel). Mientras hay una restauración pendiente no se guarda
+  // (la altura todavía crece); si la página se movió sin que la moviéramos nosotros (p. ej. arrastrando la barra de desplazamiento), se cancela.
+  window.addEventListener('scroll', ()=>{
+    if(posPendiente){ if(posUltimaY !== null && Math.abs(window.scrollY - posUltimaY) > 2) posPendiente = null; else return; }
+    const c = posClaveVisible(); if(c) POS_VISTAS[c] = window.scrollY;
+  }, { passive:true });
+  if(typeof ResizeObserver !== 'undefined'){ const roPos = new ResizeObserver(()=> posReintentar()); roPos.observe(document.body); }
+  if(typeof MutationObserver !== 'undefined'){
+    const moPos = new MutationObserver(()=>{
+      const id = vistaPanelVisible();
+      if(!id || id === 'vistaEmailMarketing' || (posPendiente && posPendiente.id === id) || moPos.__ultima === id) { moPos.__ultima = id; if(id === 'vistaEmailMarketing') posClaveActual = null; return; }
+      moPos.__ultima = id;
+      posClaveActual = posClave(id);
+      const y = POS_VISTAS[posClaveActual] || 0;
+      sincronizarKpiRangeRow();   // en la agenda, la fila de fechas aparece ANTES de ubicar la página (si no, la empuja después)
+      posIr(y);
+      posPendiente = Math.abs(window.scrollY - y) > 2 ? { id, y, hasta: Date.now() + 2000 } : null;
+    });
+    VISTAS_PANEL.forEach(id=>{ const el = document.getElementById(id); if(el) moPos.observe(el, { attributes:true, attributeFilter:['style'] }); });
+    moPos.__ultima = null;
+  }
+
   function ocultarVistasPanel(){
+    if(!posPendiente){ const c = posClaveVisible(); if(c) POS_VISTAS[c] = window.scrollY; }
     if(typeof bcDetener === 'function') bcDetener();
     mlCargaDiscretaLimpiar();   // 11-dic: el indicador discreto es del apartado que se deja
     VISTAS_PANEL.forEach(id=>{
@@ -9557,6 +9829,12 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   // Paleta copiada exacta de la referencia que mandó la administradora
   // (captura "Medios de pago"): naranja/durazno, gris, rojo coral, morado.
   const RV_COLORES_TIPO = { servicio:'#FFC98C', producto:'#F2685C', curso:'#A47FC4' };
+  /* 3-dic (dueña: sin parpadeo al volver a un apartado): firma de lo que está PINTADO (rango, medio de pago, sucursal del selector, usuario y rol).
+   * Al volver con la MISMA firma, lo pintado sigue a la vista mientras se actualiza (línea fina de carga, sin «Cargando…» ni la animación de entrada) y se
+   * reemplaza cuando llega la respuesta. Primera vez, cualquier parámetro distinto o un error: exactamente como siempre.
+   * `rvSeq` descarta respuestas viejas: nunca se pinta lo de otra sucursal, otro rango u otro usuario. */
+  let rvSeq = 0, rvFirmaPintada = null, rvSinAnimar = false, rvCtxPintado = null;
+  const rvCtx = ()=> JSON.stringify([MLSuc.enabled === true, MLSuc.enabled ? MLSuc.activa() : '', MLSuc.puedeTodas === true, (auth.currentUser && auth.currentUser.uid) || '', userRole || '']);
   const RV_PALETA_METODO = ['#FFC98C','#D6D6D6','#F2685C','#A47FC4','#8a8272','#5c6b3f','#5b564a','#c48a6f'];
   // Lee el valor real de un --rv-* (o cualquier token) tal como quedó
   // definido hoy en masterlook-estilos-comunes.css, en vez de tener el
@@ -9577,7 +9855,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       document.getElementById('rvDesde').value = hoy.slice(0, 7) + '-01';
       document.getElementById('rvHasta').value = hoy;
     }
-    rvCargar();
+    rvCargar({ silencioso:true });   // 3-dic: al ENTRAR con los mismos parámetros, lo pintado queda a la vista mientras se actualiza
   }
   function rvVolverAgenda(){
     document.getElementById('vistaResumenVentas').style.display = 'none';
@@ -9588,9 +9866,18 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   document.getElementById('btnResumenVentas').addEventListener('click', mostrarResumenVentas);
   document.getElementById('rvVolver').addEventListener('click', rvVolverAgenda);
   document.getElementById('rvFiltrar').addEventListener('click', rvCargar);
+  /* 3-dic: las animaciones de entrada (.rv-fade-in) y de «recién llegado» (.rv-content-fade) se REPETÍAN cada vez que la vista volvía a mostrarse.
+     Al terminar (o cancelarse) se quita la clase: la primera vez se ve igual que siempre y al volver ya no se repite. */
+  function rvQuitarAnim(e){
+    const el = e.target; if(!el || !el.classList || !/^rv(FadeIn|ContentFade|FadeInReduced)$/.test(e.animationName)) return;
+    if(e.type === 'animationcancel' && e.animationName !== 'rvContentFade' && el.classList.contains('rv-content-fade')){ el.classList.remove('rv-fade-in'); return; }
+    el.classList.remove('rv-fade-in', 'rv-content-fade');
+  }
+  document.getElementById('vistaResumenVentas').addEventListener('animationend', rvQuitarAnim);
+  document.getElementById('vistaResumenVentas').addEventListener('animationcancel', rvQuitarAnim);
 
   /** MULTISUCURSAL (E3b): caja (libro de movimientos) por sucursal con obtenerCajaSucursal: total, por método, propinas y anticipos. Sucursal activa o, en «Todas», una fila por sucursal. */
-  async function rvCargarCaja(desde, hasta){
+  async function rvCargarCaja(desde, hasta, mi){
     const ancla = document.getElementById('rvResumenInferior');
     const previo = document.getElementById('rvCajaSucursal');
     if(!MLSuc.enabled || !ancla){ if(previo) previo.remove(); return; }
@@ -9598,6 +9885,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const a = MLSuc.activa();
       const r = (await functions.httpsCallable('obtenerCajaSucursal')({ desde, hasta, localId: (a === 'all' || !a) ? 'todas' : a })).data;
       if(MLSuc.activa() !== a) return;   // PROVIDENCIA (revisión, 9-dic): respuesta de otra sucursal (se cambió mientras llegaba): no se pinta
+      if(mi !== undefined && mi !== rvSeq) return;   // P5: respuesta de un pedido ya reemplazado: no se pinta
       const cajas = r && r.cajas || {};
       const ids = Object.keys(cajas);
       const metodos = [...new Set(ids.flatMap(id=> Object.keys(cajas[id].porMetodo || {})))].sort();
@@ -9609,10 +9897,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         ? '<table><thead><tr><th>Sucursal</th>' + metodos.map(m=> `<th>${escapeHTML(m)}</th>`).join('') + '<th>Propinas</th><th>Anticipos</th><th>Total</th></tr></thead><tbody>'
           + ids.map(id=> `<tr><td>${escapeHTML(nombre(id))}</td>` + metodos.map(m=> `<td>${escapeHTML(money(cajas[id].porMetodo[m] || 0))}</td>`).join('') + `<td>${escapeHTML(money(cajas[id].propinas || 0))}</td><td>${escapeHTML(money(cajas[id].anticipos || 0))}</td><td><b>${escapeHTML(money(cajas[id].total || 0))}</b></td></tr>`).join('') + '</tbody></table>'
         : '<div class="cx-empty">Sin movimientos en el rango.</div>');
-    }catch(e){ const el = document.getElementById('rvCajaSucursal'); if(el) el.remove(); console.warn('[caja por sucursal]', e && e.message); }
+    }catch(e){ if(mi !== undefined && mi !== rvSeq) return; const el = document.getElementById('rvCajaSucursal'); if(el) el.remove(); console.warn('[caja por sucursal]', e && e.message); }
   }
   /** MULTISUCURSAL (F3-P1): comisiones (servicios y productos) y propinas de la sucursal activa o, en «Todas», una fila por sucursal con su total. Mismos reportes que las pantallas Comisiones y Propinas (el filtro `localId` lo agrega el panel). */
-  async function rvCargarComisionesPropinas(desde, hasta){
+  async function rvCargarComisionesPropinas(desde, hasta, mi){
     const ancla = document.getElementById('rvResumenInferior');
     const previo = document.getElementById('rvComPropSucursal');
     if(!MLSuc.enabled || !ancla){ if(previo) previo.remove(); return; }
@@ -9624,6 +9912,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         functions.httpsCallable('obtenerComisionesProductos')({ desde, hasta }),
       ]);
       if(MLSuc.activa() !== a0) return;   // PROVIDENCIA (revisión, 9-dic): respuesta de otra sucursal: no se pinta
+      if(mi !== undefined && mi !== rvSeq) return;   // P5: respuesta de un pedido ya reemplazado: no se pinta
       const dCs = cs.data || {}, dPr = pr.data || {}, dCp = cp.data || {};
       const filas = {};
       const fila = (id)=> (filas[id] = filas[id] || { serv:0, prod:0, prop:0 });
@@ -9644,20 +9933,31 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
           + ids.map(id=> `<tr><td>${escapeHTML(nombre(id))}</td><td>${escapeHTML(money(filas[id].serv))}</td><td>${escapeHTML(money(filas[id].prod))}</td><td>${escapeHTML(money(filas[id].prop))}</td></tr>`).join('')
           + (ids.length > 1 ? `<tr><td><b>Total</b></td><td><b>${escapeHTML(money(tot.serv))}</b></td><td><b>${escapeHTML(money(tot.prod))}</b></td><td><b>${escapeHTML(money(tot.prop))}</b></td></tr>` : '') + '</tbody></table>'
         : '<div class="cx-empty">Sin datos en el rango.</div>');
-    }catch(e){ const el = document.getElementById('rvComPropSucursal'); if(el) el.remove(); console.warn('[comisiones y propinas por sucursal]', e && e.message); }
+    }catch(e){ if(mi !== undefined && mi !== rvSeq) return; const el = document.getElementById('rvComPropSucursal'); if(el) el.remove(); console.warn('[comisiones y propinas por sucursal]', e && e.message); }
   }
-  async function rvCargar(){
+  async function rvCargar(opc){
     const tbody = document.getElementById('rvTablaBody');
-    tbody.innerHTML = '<tr><td colspan="8">Cargando…</td></tr>';
     const desde = document.getElementById('rvDesde').value;
     const hasta = document.getElementById('rvHasta').value;
     const metodo = document.getElementById('rvMetodoPago').value || null;
+    const ctx = rvCtx(), firma = JSON.stringify([desde, hasta, metodo, ctx]);
+    const silencioso = !!(opc && opc.silencioso === true) && !!rvUltimoResultado && rvFirmaPintada === firma;   // 3-dic: lo pintado es para estos mismos parámetros
+    if(!silencioso) tbody.innerHTML = '<tr><td colspan="8">Cargando…</td></tr>';
+    // 4-dic: otra sucursal/usuario que lo pintado: la caja y las comisiones/propinas por sucursal de la ANTERIOR se quitan ya (llegan aparte y se recrean)
+    if(rvCtxPintado !== null && rvCtxPintado !== ctx){
+      [['rvCajaSucursal', 'Caja por sucursal (libro de movimientos)'], ['rvComPropSucursal', 'Comisiones y propinas por sucursal']].forEach(([id, titulo])=>{
+        const e = document.getElementById(id); if(e) e.innerHTML = '<div class="ml-porsuc-t">' + titulo + '</div><div class="cx-empty">Cargando…</div>';
+      });
+    }
+    const mi = ++rvSeq;
     if(!desde || !hasta) return;
 
     try{
-      const suc0 = MLSuc.enabled ? MLSuc.activa() : '';   // PROVIDENCIA (revisión, 9-dic): apagada siempre '' (igual que el vivo)
-      const r = await functions.httpsCallable('obtenerResumenVentas')({ desde, hasta, metodo });
-      if((MLSuc.enabled ? MLSuc.activa() : '') !== suc0) return;   // respuesta de otra sucursal: la pinta el pedido nuevo
+      const pedido = functions.httpsCallable('obtenerResumenVentas')({ desde, hasta, metodo });
+      if(silencioso) mlCargaDiscretaMientras('rv', pedido);
+      const r = await pedido;
+      if(mi !== rvSeq || rvCtx() !== ctx) return;   // llegó tarde (ya se pidió otra cosa) o cambió la sucursal/usuario mientras tanto: no se pinta
+      rvSinAnimar = silencioso;
       rvUltimoResultado = r.data; rvRangoMostrado = { desde, hasta, metodo };   // el rango y el filtro de ESTA lista: con un filtro de medio de pago la fila muestra solo una parte de la venta
       rvPintarMetodosDisponibles(r.data.metodosDisponibles || []);
       rvPintarKpis(r.data);
@@ -9667,17 +9967,20 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       rvPintarTabla(r.data);
       rvPintarIncidencias(r.data);
       rvPintarResumenInferior(r.data);
-      rvCargarCaja(desde, hasta);   // MULTISUCURSAL (E3b)
-      rvCargarComisionesPropinas(desde, hasta);   // MULTISUCURSAL (F3-P1)
+      rvFirmaPintada = firma; rvCtxPintado = ctx;
+      rvCargarCaja(desde, hasta, mi);   // MULTISUCURSAL (E3b)
+      rvCargarComisionesPropinas(desde, hasta, mi);   // MULTISUCURSAL (F3-P1)
       // MULTISUCURSAL (E3b + F3-P1): una fila por sucursal con ventas, productos/servicios/cursos, propinas, tickets y una columna por medio de pago
       const psMetodos = r.data.porSucursal ? [...new Set(Object.values(r.data.porSucursal).flatMap(v=> Object.keys(v.donaPorMetodo || {})))].sort() : [];
       const psPlano = r.data.porSucursal ? Object.fromEntries(Object.entries(r.data.porSucursal).map(([id, v])=> [id, { ...v, ...Object.fromEntries(Object.entries(v.donaPorMetodo || {}).map(([m, x])=> ['m:' + m, x])) }])) : null;
       msPintarPorSucursal(document.getElementById('rvResumenInferior'), 'rvPorSucursal', psPlano, [{k:'totalFacturado',label:'Facturado',tipo:'money'},{k:'servicios',label:'Servicios',tipo:'money'},{k:'productos',label:'Productos',tipo:'money'},{k:'cursos',label:'Cursos',tipo:'money'},{k:'totalPropinas',label:'Propinas',tipo:'money'},{k:'cantidadVentas',label:'Tickets',tipo:'n'}].concat(psMetodos.map(m=> ({k:'m:' + m, label:m, tipo:'money'}))));
     }catch(e){
+      if(mi !== rvSeq) return;   // error de un pedido ya reemplazado: no pisa lo vigente
+      rvFirmaPintada = null;     // tras un error, la próxima entrada vuelve a mostrar «Cargando…» (como siempre)
       ['rvCajaSucursal', 'rvComPropSucursal'].forEach(id=>{ const e = document.getElementById(id); if(e) e.remove(); });   // 4-dic: sin pedido de caja/comisiones, no quedan bloques «Cargando…»
       tbody.innerHTML = '<tr><td colspan="8">No se pudo cargar. ' + escapeHTML((e.message||'')) + '</td></tr>';
       console.error('rvCargar', e);
-    }
+    }finally{ rvSinAnimar = false; }
   }
 
   function rvPintarMetodosDisponibles(metodos){
@@ -9693,7 +9996,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   // poner. Se usa después de cada innerHTML con datos nuevos (primera carga
   // o "Filtrar"), nunca bloquea interacción (solo opacity/transform).
   function rvReanimar(el){
-    if(!el) return;
+    if(!el || rvSinAnimar) return;   // 3-dic: en la actualización silenciosa (mismos parámetros) no se repite el fundido
     el.classList.remove('rv-content-fade');
     void el.offsetWidth;
     el.classList.add('rv-content-fade');
@@ -10661,7 +10964,12 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   let productsCrudos = [];   // MULTISUCURSAL (E3): productos tal como están guardados (productsCache muestra el stock de la sucursal activa)
   /** Stock de la sucursal activa: `stockPorLocal[sucursal]` si el producto lo trae; si no, el stock general de siempre. En «Todas» o apagado: sin cambios. */
   function msProductosDeSucursal(lista, localForzado){
-    if(!MLSuc.enabled) return lista;
+    if(!MLSuc.enabled){
+      // 18-dic (P0): mirando una sucursal en preparación, el stock que se ve es SU casilla (`stockPorLocal.<id>`); Ñuñoa no cambia (con la sede elegida: la misma lista de siempre).
+      const pv = MLSuc.prepVista();
+      if(!pv) return lista;
+      return lista.map(p=> ({ ...p, stock: Number(MLSuc.prepStock(p.id)) || 0 }));   // 19-dic: las existencias de la sucursal en preparación viven en su espacio privado
+    }
     const a = localForzado || MLSuc.activa();
     if(a === '__ninguna__') return [];   // sin sucursal asignada: ningún producto (ni stock, ni «Stock bajo»)
     if(!a || a === 'all') return lista;
@@ -10678,7 +10986,11 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
    *  inventario no muestra 33 alertas). Habilitado = no apagado allí y (tiene entrada de stock de esa sucursal, o se marcó «Disponible» allí, o es la sede
    *  principal con el stock general de siempre). Un producto habilitado que se queda sin stock SÍ alerta. Apagado o «Todas»: igual que siempre (todos cuentan). */
   function msHabilitadoEnSucursal(p){
-    if(!MLSuc.enabled) return true;
+    if(!MLSuc.enabled){   // 18-dic (P0): mirando una sucursal en preparación, solo alertan los productos que ya tienen inventario cargado allí
+      const pvH = MLSuc.prepVista();
+      if(!pvH) return true;
+      return !!(p && MLSuc.prepStock(p.id) !== undefined);   // 19-dic
+    }
     const a = MLSuc.activa();
     if(!a || a === 'all' || a === '__ninguna__') return true;
     const act = (p && p.activoPorLocal && typeof p.activoPorLocal === 'object') ? p.activoPorLocal : {};
@@ -10800,6 +11112,17 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   function msPrepararModalStock(id){
     const caja = document.getElementById('stkSucursales');
     if(!caja) return;
+    if(!MLSuc.enabled && MLSuc.prepVista()){   // 18-dic (P0): inventario de la sucursal en preparación (solo se ajusta su casilla; `stock` de Ñuñoa no se toca)
+      const pv = MLSuc.prepVista(), crudoP = productsCrudos.find(x=> x.id === id) || {};
+      const unidades = Number(MLSuc.prepStock(id)) || 0;   // 19-dic
+      document.getElementById('stkDetalle').textContent = 'Inventario de ' + MLSuc.nombreDe(pv) + ' (en preparación): ' + unidades + ' unidad(es). El stock de ' + MLSuc.nombreDe(MLSuc.prepSede()) + ' no cambia.';
+      document.getElementById('stkCantidad').disabled = false; document.getElementById('stkCantidad').value = unidades; document.getElementById('stkCantidad').title = '';
+      const agP = document.getElementById('stkAgotadoManual'); agP.checked = false; agP.disabled = true;
+      document.getElementById('stkAgotadoTxt').textContent = 'La disponibilidad por sucursal se configura al encender la operación interna';
+      document.getElementById('stkDestino').innerHTML = ''; document.getElementById('stkTransferCant').value = ''; document.getElementById('stkTransferir').disabled = true;
+      caja.style.display = '';
+      return;
+    }
     if(!MLSuc.enabled || MLSuc.propios().length < 2){ caja.style.display = 'none'; return; }
     const crudo = productsCrudos.find(x=> x.id === id) || {};
     document.getElementById('stkDetalle').textContent = 'Stock por sucursal: ' + msStockDetalle(crudo).map(d=> `${d.nombre} ${d.stock}`).join(' · ') + ` (total ${msStockDetalle(crudo).reduce((x,d)=> x + d.stock, 0)})`;
@@ -10834,7 +11157,11 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     if(isNaN(val) || val < 0) return showToast('Ingresa una cantidad válida');
     const agotadoManual = document.getElementById('stkAgotadoManual').checked;
     try{
-      if(MLSuc.enabled){
+      if(!MLSuc.enabled && MLSuc.prepVista()){
+        // 19-dic (permisos por sucursal): inventario de la sucursal en preparación: lo guarda el SERVIDOR en su espacio privado (solo Administración); `products` y el stock de la sede no se tocan.
+        const pvS = MLSuc.prepVista();
+        await msAjustarStock(stkEditando, pvS, val, 'Inventario inicial desde el panel (en preparación)');
+      } else if(MLSuc.enabled){
         // MULTISUCURSAL (E3b): el stock se ajusta con el servidor, en la sucursal activa (queda registro en stockMovimientos; el stock general = suma).
         const a = MLSuc.activa();
         if(!a || a === 'all' || a === '__ninguna__') return showToast('Elige una sucursal en el selector de arriba para ajustar su stock');
@@ -12216,14 +12543,14 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     // try/catch), nunca se queda esperando para siempre.
     const hayServer = snap=> snap.docs.length || !snap.metadata.fromCache;
     unsubServices = db.collection('services').onSnapshot(snap=>{
-      cfgServiciosTodos = snap.docs.map(d=> d.data());
+      _svcCompartido = snap.docs.map(d=> d.data()); cfgServiciosTodos = _svcCompartido.concat(MLSuc.prepServ());   // 19-dic: + espacio privado (vacío salvo mirando una sucursal en preparación)
       cfgServicios = MLSuc.filtrarServicios(cfgServiciosTodos);
       if(hayServer(snap)){ _svcListo = true; _marcarCatalogoListo(); }
       refrescarSelectsCatalogo();
     }, ()=>{ _svcListo = true; _marcarCatalogoListo(); });
     unsubBarbers = db.collection('barbers').onSnapshot(snap=>{
       // `id` SIEMPRE el del documento (nunca confiar en un campo copiado)
-      cfgBarberosTodos = snap.docs.map(d=> ({ ...d.data(), id: d.id }));
+      _barCompartido = snap.docs.map(d=> ({ ...d.data(), id: d.id })); cfgBarberosTodos = _barCompartido.concat(MLSuc.prepBarb());   // 19-dic: + espacio privado (vacío salvo mirando una sucursal en preparación)
       cfgBarberos = MLSuc.filtrarBarberos(cfgBarberosTodos);
       msPodarReservas();   // 5-dic (hallazgo 16): ya se conoce la ficha de cada profesional
       if(hayServer(snap)){ _barListo = true; _marcarCatalogoListo(); }
@@ -12269,8 +12596,34 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     }
     try{ refrescarSelectsCatalogo(); }catch(e){}
   }
+  /* 4-dic (dueña: «al cambiar de sucursal nunca debe quedar visible información de la anterior»): el apartado abierto (no la agenda)
+   * se oculta AL INSTANTE (no se mueve nada) y vuelve a verse cuando su contenido ya es el de la sucursal nueva: después de repintarse,
+   * sin ningún «Cargando…» a la vista y sin cambios durante 150 ms. Tope de 6 s para no dejarlo oculto si el apartado no repinta nada.
+   * Con la multisucursal nunca encendida en esta sesión no se oculta nada. */
+  function msCargandoVisible(el){
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n;
+    while((n = w.nextNode())){ if(/Cargando|Calculando/i.test(n.textContent) && n.parentElement && n.parentElement.getClientRects().length) return true; }
+    return false;
+  }
+  let msOcActivo = null, msEstabaEncendida = false;
+  function msOcultarHastaRenovar(id){
+    const el = document.getElementById(id); if(!el) return null;
+    el.classList.add('ml-ms-oculta');
+    let listo = false, mo = null, t = null, quieto = null, cambio = false;
+    const detener = ()=>{ listo = true; if(mo) mo.disconnect(); clearTimeout(t); clearTimeout(quieto); };
+    const fin = ()=>{ if(listo) return; detener(); el.classList.remove('ml-ms-oculta'); if(msOcActivo && msOcActivo.el === el) msOcActivo = null; };
+    const revisar = ()=>{ clearTimeout(quieto); if(!cambio || msCargandoVisible(el)) return; quieto = setTimeout(()=>{ if(!msCargandoVisible(el)) fin(); }, 150); };
+    return { el, vigilar(){ if(listo) return; mo = new MutationObserver(()=>{ cambio = true; revisar(); }); mo.observe(el, { childList:true, subtree:true, characterData:true }); t = setTimeout(fin, 6000); }, fin,
+      /** Un cambio de sucursal NUEVO lo reemplaza: si es la misma vista sigue oculta (el nuevo la mostrará); si es otra, se muestra. */
+      cancelar(idNuevo){ if(listo) return; detener(); if(el.id !== idNuevo) el.classList.remove('ml-ms-oculta'); } };
+  }
   function msAlCambiarSucursal(){
     if(!rolCompletamenteResuelto) return;   // durante el arranque las suscripciones aún no existen: ya nacen filtradas
+    const vSuc = vistaPanelVisible();
+    if(msOcActivo){ msOcActivo.cancelar(vSuc); msOcActivo = null; }   // un cambio anterior todavía esperando: lo manda el cambio nuevo
+    const ocSuc = (vSuc && (MLSuc.enabled || msEstabaEncendida) && MS_VISTAS_REFRESCO.has(vSuc)) ? msOcultarHastaRenovar(vSuc) : null;
+    msOcActivo = ocSuc;
+    msEstabaEncendida = MLSuc.enabled;
     cfgServicios = MLSuc.filtrarServicios(cfgServiciosTodos);
     cfgBarberos = MLSuc.filtrarBarberos(cfgBarberosTodos);
     try{ sincronizarBarberosDesdeFirestore(); }catch(e){ console.warn(e); }
@@ -12284,10 +12637,16 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     if(unsubBookings){ try{ unsubBookings(); }catch(e){} unsubBookings = null; }
     bookingsWeekKey = null;
     firestoreBookings.length = 0;
-    Promise.resolve().then(()=> irADia(currentDate)).catch(e=> console.warn('[sucursal]', e)).then(()=> msRefrescarVistaActiva());
+    Promise.resolve().then(()=> irADia(currentDate)).catch(e=> console.warn('[sucursal]', e)).then(()=>{
+      if(ocSuc) ocSuc.vigilar();   // se vigila ANTES de refrescar: el primer repintado («Cargando…» o datos de la sucursal nueva) lo vuelve a mostrar
+      try{ msRefrescarVistaActiva(); }catch(e){ if(ocSuc) ocSuc.fin(); throw e; }
+    });
     // 2-dic: las tarjetas de arriba de la agenda (ingresos, ventas de productos, propinas, pagado en local) se vuelven a pedir con la sucursal nueva
     try{ if(typeof cargarKpisPorRango === 'function') cargarKpisPorRango(); }catch(e){ console.warn('[sucursal] kpis', e); }
   }
+  // 4-dic: vistas que se vuelven a pedir al cambiar de sucursal (las de msRefrescarVistaActiva): solo ESTAS se ocultan mientras se renuevan.
+  const MS_VISTAS_REFRESCO = new Set(['vistaResumenVentas', 'vistaAbonos', 'vistaCanceladas', 'vistaPropinas', 'vistaVentas', 'vistaProfesionales', 'vistaServicios',
+    'vistaHorarios', 'vistaIntelligence', 'vistaProductos', 'vistaLocales', 'vistaUsuarios', 'vistaComisiones']);
   /** Vuelve a abrir la vista (no agenda) que esté a la vista, para que lea y filtre con la sucursal nueva. */
   function msRefrescarVistaActiva(){
     const vis = id=>{ const e = document.getElementById(id); return !!e && e.style.display !== 'none'; };
@@ -12573,6 +12932,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
 
   /** Al hacer clic en "Master Look" del topbar: cierra todo y vuelve a la agenda con las reservas. */
   function irAlInicio(){
+    const yaEnInicio = vistaPanelVisible() === (userRole === 'BARBER' ? 'vistaBarbero' : 'vistaAgenda');
     cerrarModales();
     document.getElementById('menuLateralOverlay')?.classList.remove('open');
     document.getElementById('menuLateralPanel')?.classList.remove('open');
@@ -12585,7 +12945,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       document.getElementById('kpiRow').style.display = '';
       ocultarFlotante(false);
     }
-    window.scrollTo({ top:0, behavior:'smooth' });
+    // 3-dic: si YA estaba en el inicio, el logo sube suavemente (como siempre); si viene de otro apartado, la agenda vuelve donde quedó (sin animación).
+    if(yaEnInicio || userRole === 'BARBER') window.scrollTo({ top:0, behavior:'smooth' });   // el profesional: como siempre
   }
   document.getElementById('wordmarkHome').addEventListener('click', irAlInicio);
 
@@ -13670,7 +14031,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       // CORRECCIÓN FINAL 10-dic: apagada, el alta parte en «Ñuñoa (sede, como hoy)» (valor vacío: NO escribe localId ni pide confirmación, igual que el vivo); solo al elegir otra sucursal se escribe su localId.
       const sedeA = MLSuc.sedeApagada(), otras = ids.filter(id=> id !== sedeA);
       sel.innerHTML = '<option value="">Ñuñoa (sede, como hoy)</option>' + otras.map(opt).join('');
-      sel.value = otras.includes(previo) ? previo : ''; sel.disabled = false; sel.dataset.nueva = '1'; sel.dataset.sedeDefecto = '1';
+      sel.value = otras.includes(previo) ? previo : (otras.includes(MLSuc.prepVista()) ? MLSuc.prepVista() : ''); sel.disabled = false; sel.dataset.nueva = '1'; sel.dataset.sedeDefecto = '1';   // 18-dic (P0): mirando Providencia, la ficha nueva parte en Providencia
     } else {
       sel.innerHTML = '<option value="">Elige la sucursal…</option>' + ids.map(opt).join('');
       sel.value = ids.includes(previo) ? previo : ''; sel.disabled = false; sel.dataset.nueva = '1';
@@ -13709,10 +14070,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   /** Ficha de profesional por id: la de la vista y, si no está (apagada, de otra sucursal), la de todas. */
   function msFichaPorId(id){ return cfgBarberos.find(x=> x.id === id) || (cfgBarberosTodos || []).find(x=> x.id === id) || null; }
   /** Fichas que lista la pantalla Profesionales: encendida, las de la sucursal activa; APAGADA y ADMIN, todas (las de otra sucursal llevan su etiqueta), así se ven y editan las que se crean para otra sucursal. */
-  function msFichasEquipo(){ return (!MLSuc.enabled && userRole === 'ADMIN' && cfgBarberosTodos && cfgBarberosTodos.length) ? cfgBarberosTodos : cfgBarberos; }
+  function msFichasEquipo(){ return (!MLSuc.enabled && !MLSuc.prepDisponible() && userRole === 'ADMIN' && cfgBarberosTodos && cfgBarberosTodos.length) ? cfgBarberosTodos : cfgBarberos; }   // 18-dic (P0): con el selector de preparación, cada vista muestra solo sus fichas
   /** Un servicio nuevo creado con una sucursal activa se ofrece SOLO en ella (`localIds`); en «Todas» o apagado: sin restricción, como hoy. */
   function msServicioSucursal(){
-    if(!MLSuc.enabled) return {};
+    if(!MLSuc.enabled){ const pv = MLSuc.prepVista(); return pv ? { localIds: [pv] } : {}; }   // 18-dic (P0): un servicio nuevo de la sucursal en preparación nace SOLO con su sucursal
     const a = MLSuc.activa();
     return (a && a !== 'all' && a !== '__ninguna__') ? { localIds: [a] } : {};
   }
@@ -14302,7 +14663,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   /** MULTISUCURSAL (E3b): con una sucursal activa concreta, el horario semanal y los feriados/horarios especiales son los de ESA sucursal (`locales/{id}`: horarioSemana/Sabado/Domingo y horariosEspeciales,
       E2 los aplica por sobre `settings/negocio`; lo no definido se hereda). «Todas» o apagado: `settings/negocio`, como siempre. */
   function msHorarioLocalId(){
-    if(!MLSuc.enabled) return null;
+    if(!MLSuc.enabled) return MLSuc.prepVista();   // 18-dic (P0): mirando una sucursal en preparación, el horario es el suyo (locales/{id}); mirando la sede, el de siempre (null)
     const a = MLSuc.activa();
     return (a && a !== 'all' && a !== '__ninguna__') ? a : null;
   }
@@ -17064,7 +17425,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       if(btn){ btn.disabled = true; btn.textContent = '…'; }
       try{
         const blob = await redimensionarImagen(file, 800);
-        const ruta = `servicePhotos/${svcGalServicioId}/${Date.now()}.jpg`;
+        const ruta = msRutaFoto('servicePhotos', svcGalServicioId, (cfgServicios.find(x=> x.id === svcGalServicioId) || {}).localIds);
         const ref = storage.ref(ruta);
         await ref.put(blob, { contentType:'image/jpeg', cacheControl: FOTO_CACHE_CONTROL });
         const url = await ref.getDownloadURL();
@@ -17106,7 +17467,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       thumbs.forEach(t=> t.textContent = '…');
       try{
         const blob = await redimensionarImagen(file, 800);
-        const ruta = `servicePhotos/${servicioId}/${Date.now()}.jpg`;
+        const ruta = msRutaFoto('servicePhotos', servicioId, (cfgServicios.find(x=> x.id === servicioId) || {}).localIds);
         const ref = storage.ref(ruta);
         await ref.put(blob, { contentType:'image/jpeg', cacheControl: FOTO_CACHE_CONTROL });
         const url = await ref.getDownloadURL();
@@ -17126,6 +17487,12 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     input.click();
   }
 
+  /** 18-dic (P0): fotos de profesionales/servicios de una sucursal EN PREPARACIÓN (agenda externa): ruta privada de Storage (solo Administración la lee). El resto: la ruta pública de siempre. */
+  function msRutaFoto(base, id, localesDoc){
+    const lids = (Array.isArray(localesDoc) ? localesDoc : [localesDoc]).filter(x=> typeof x === 'string' && x);
+    const enPrep = lids.length && lids.every(lid=> { const l = (MLSuc.internas().find(x=> x.id === lid)) || null; return !!l && l.agendaExterna === true; });
+    return enPrep ? `sucursalesEnPreparacion/${lids[0]}/${base}/${id}/${Date.now()}.jpg` : `${base}/${id}/${Date.now()}.jpg`;
+  }
   /** Escribe cambios de campos de un servicio ya existente -- reemplaza al
    *  guardarServicio(row) del Bloque 1 (que leía inputs de la fila; ahora la
    *  fila es de solo lectura y el editor en modal es quien junta los
@@ -17568,7 +17935,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       thumbs.forEach(t=> t.textContent = '…');
       try{
         const blob = await redimensionarImagen(file, 500);
-        const ruta = `barberPhotos/${barberoId}/${Date.now()}.jpg`;
+        const ruta = msRutaFoto('barberPhotos', barberoId, (msFichaPorId(barberoId) || {}).localId);
         const ref = storage.ref(ruta);
         await ref.put(blob, { contentType:'image/jpeg', cacheControl: FOTO_CACHE_CONTROL });
         const url = await ref.getDownloadURL();
@@ -17666,7 +18033,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       cfgServicios.filter(s=> msServicioDeTodos(s) || (Array.isArray(s.barberIds) && s.barberIds.includes(barberId))).map(s=> s.id));   // 2-dic: «de todos» lo incluye
     // PROVIDENCIA (servicios, 9-dic): ficha de otra sucursal: nueva nace SIN servicios marcados; apagada, la lista se oculta (no se guarda services.barberIds).
     const otraSuc = mpfChecklistOtraSuc = mpfEsOtraSucursal(mpfLidFicha());
-    const bloquear = otraSuc && !MLSuc.enabled;
+    const bloquear = otraSuc && !MLSuc.enabled && !MLSuc.prepVista();   // 18-dic (P0): mirando la sucursal en preparación la lista de servicios está activa (se guarda solo con sus servicios)
     const esNuevo = !barberId && !otraSuc;
     const grupos = cfgCategorias.map(cat=> ({
       cat, items: cfgServicios.filter(s=> s.categoryId === cat.id),
@@ -18454,7 +18821,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const otraSucGuardar = mpfEsOtraSucursal(lidGuardada);
       const batch = db.batch();
       let huboServicios = false;
-      if(!(otraSucGuardar && !MLSuc.enabled)) cfgServicios.forEach(s=>{
+      if(!(otraSucGuardar && !MLSuc.enabled && !MLSuc.prepVista())) cfgServicios.forEach(s=>{   // 18-dic (P0): mirando la sucursal en preparación SÍ se guardan sus servicios (solo los suyos)
         const deTodos = msServicioDeTodos(s);   // 2-dic: «de todos» ya lo incluye; quitarlo deja a todos los demás
         if(otraSucGuardar && deTodos) return;
         const antes = deTodos || (Array.isArray(s.barberIds) && s.barberIds.includes(barberId));
@@ -18569,12 +18936,17 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
 
   async function mostrarVistaLocales(){
     if(barberoBloqueado()) return;
-    if(!(await rcLocales.permitido())) return;   // LOC: solo administración (comprobación fuerte con la ficha real); no muestra ni carga nada
+    // 3-dic (sin «salto»): misma regla que Clientes.
+    const conocido = rcClientes.admin(), verificar = conocido && !rcClientes.adminVigente();
+    if(!conocido && !(await rcLocales.permitido())) return;   // LOC: solo administración (comprobación fuerte con la ficha real); no muestra ni carga nada
     ocultarVistasPanel();
     sbCerrarVistaSemana();
     document.getElementById('kpiRow').style.display = 'none';
+    vistaVerificando('vistaLocales', verificar);
     document.getElementById('vistaLocales').style.display = '';
     ocultarFlotante(true);
+    if(conocido && !(await rcLocales.permitido())){ volverInicioTrasRechazo('vistaLocales'); return; }
+    vistaVerificando('vistaLocales', false);
     await cargarLocales();
     pintarConfigLocales();
     msPintarAdmin();
@@ -18654,7 +19026,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     // 4-dic: encendida, también la sucursal oculta al público (para asignarle Recepción); APAGADA, exactamente como antes: solo las de agenda propia (la sede principal debe tenerla)
     const propios = enc ? MLSuc.propios() : MLSuc.propios().filter(l=> l.agendaExterna !== true);
     let equipo = [];
-    try{ equipo = (await db.collection('staff').get()).docs.map(d=> ({ id:d.id, ...d.data() })).filter(u=> u.active !== false); }catch(e){ equipo = []; }
+    try{ equipo = (await db.collection('staff').get()).docs.map(d=> ({ id:d.id, ...d.data() })).filter(u=> u.active !== false || (!enc && MLSuc.prepDisponible())); }catch(e){ equipo = []; }   // 18-dic (P0): apagada, también las INACTIVAS (su plan de sucursal se prepara antes de activarlas)
     const orden = { ADMIN:0, RECEPTION:1, BARBER:2 };
     equipo.sort((a,b)=> (orden[a.role] ?? 9) - (orden[b.role] ?? 9) || String(a.name||'').localeCompare(String(b.name||'')));
     const fichaLocal = (u)=> { const b = u.barberId ? cfgBarberosTodos.find(x=> x.id === u.barberId) : null; return b ? MLSuc.localDeFicha(b) : null; };   // 5-dic (D1): sin localId e histórica = sede principal
@@ -18677,22 +19049,28 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
           + `<button type="button" class="sv-btn sv-btn-outline" data-ms-guardar="${escapeHTML(u.id)}" style="margin-left:6px;">Guardar</button>`
           + (propias.length ? '' : `<span class="sv-row-meta" style="margin-left:8px;">${enc ? 'Sin sucursal asignada: no ve nada operativo' : 'Sin sucursal asignada: al encender no verá nada operativo'}</span>`);
       }
-      return `<div class="sv-row" data-ms-fila="${escapeHTML(u.id)}"><div class="sv-row-info"><div class="sv-row-nombre">${escapeHTML(u.name || u.email || u.id)}</div><div class="sv-row-meta">${rol} · ${escapeHTML(u.email || '')}</div></div><div style="flex:1 1 55%;">${celda}</div></div>`;
+      return `<div class="sv-row" data-ms-fila="${escapeHTML(u.id)}"><div class="sv-row-info"><div class="sv-row-nombre">${escapeHTML(u.name || u.email || u.id)}${u.active === false ? ' <span class="ml-suc-tag">inactiva</span>' : ''}</div><div class="sv-row-meta">${rol} · ${escapeHTML(u.email || '')}</div></div><div style="flex:1 1 55%;">${celda}</div></div>`;
     }).join('');
+    // 3-dic (sin «salto» al volver a Locales): el resumen de tótems YA pintado se conserva mientras se vuelve a leer, SOLO si es para la misma cuenta, rol,
+    // multisucursal, sucursales y sucursal del selector, y si la lectura anterior salió bien.
+    const totClave = [auth.currentUser ? auth.currentUser.uid : '', userRole, enc ? 'on' : 'off', propios.map(l=> l.id).join(','), String(MLSuc.activa() || '')].join('|');
+    const totPrevio = cont.querySelector('#msTotems');
+    const totConservar = (totPrevio && totPrevio.dataset.msClave === totClave && totPrevio.dataset.msListo === '1') ? totPrevio : null;
     cont.innerHTML = `
       <div class="sv-row" id="msTarjeta" style="margin-bottom:12px;">
         <div class="sv-row-info">
-          <div class="sv-row-nombre">Multisucursal</div>
-          <div class="sv-row-meta">${enc ? 'Cada sucursal tiene su propia agenda, equipo, servicios y ventas. Ves una a la vez con el selector de arriba.' : 'Apagada: el panel y la página de reservas funcionan como siempre, con una sola agenda.'}</div>
+          <div class="sv-row-nombre">Operación interna por sucursal</div>
+          <div class="sv-row-meta">${enc ? 'Cada sucursal tiene su propia agenda, equipo, servicios y ventas. Ves una a la vez con el selector de arriba. Encender u apagar esto no abre ni cierra nada al público.' : 'Apagada: el panel y la página de reservas funcionan como siempre, con una sola agenda. Encender NO abre nada al público: solo permite operar citas y ventas de otra sucursal por dentro. Abrir al público es otra decisión (solo la dueña, con «Agenda externa»). Para preparar una sucursal (profesionales, servicios, precios, horarios, inventario y usuarios) no hace falta encender: elige «En preparación» en el selector de arriba.'}</div>
         </div>
         <span class="sv-pill ${enc ? 'on' : 'off'}">${enc ? 'Encendida' : 'Apagada'}</span>
         ${enc ? '' : `<select id="msSedePrincipal" class="mg-input" style="max-width:200px;" title="Sede principal: a ella pertenecen los datos anteriores sin sucursal">${propios.map(l=> `<option value="${escapeHTML(l.id)}">${escapeHTML(l.nombre || l.id)}</option>`).join('')}</select>`}
-        <button type="button" class="sv-btn sv-btn-outline" id="msInterruptor">${enc ? 'Apagar multisucursal' : 'Encender multisucursal'}</button>
+        <button type="button" class="sv-btn sv-btn-outline" id="msInterruptor">${enc ? 'Apagar operación interna' : 'Encender operación interna'}</button>
       </div>
-      ${enc && propios.length >= 2 ? `<div id="msTotems"></div>` : ''}
+      ${enc && propios.length >= 2 ? `<div id="msTotems" data-ms-clave="${escapeHTML(totClave)}"></div>` : ''}
       ${(enc || sucCuentas.length >= 2) ? `<div class="sv-row-meta" style="margin:14px 2px 8px;font-weight:600;">Sucursales de cada cuenta</div>${filas || '<div class="cx-empty">No hay cuentas del equipo.</div>'}` : ''}
       ${aeLocales.length ? `<div class="sv-row-meta" style="margin:14px 2px 8px;font-weight:600;">Agenda externa de cada sucursal</div>${enc ? '' : '<div class="sv-row-meta" style="margin:0 2px 8px;">Con la multisucursal apagada el servidor no permite cambiarla.</div>'}` + aeLocales.map(l=> `<div class="sv-row" data-ms-ae-fila="${escapeHTML(l.id)}"><div class="sv-row-info"><div class="sv-row-nombre">${escapeHTML(l.nombre || l.id)}</div><div class="sv-row-meta">${l.agendaExterna === true ? 'Agenda externa: oculta al público' : 'Agenda propia'}</div></div><label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" data-ms-ae="${escapeHTML(l.id)}" ${l.agendaExterna === true ? 'checked' : ''}> Agenda externa</label><button type="button" class="sv-btn sv-btn-outline" data-ms-ae-guardar="${escapeHTML(l.id)}" style="margin-left:6px;">Guardar</button></div>`).join('') : ''}`;
     { const selSede = document.getElementById('msSedePrincipal'); if(selSede && MLSuc.sede && [...selSede.options].some(o=> o.value === MLSuc.sede)) selSede.value = MLSuc.sede; }   // 5-dic (D9): la sede ya guardada viene elegida (el servidor rechaza otra)
+    if(totConservar){ const totNuevo = cont.querySelector('#msTotems'); if(totNuevo) totNuevo.replaceWith(totConservar); }
     if(enc && propios.length >= 2){ msPintarTotems(); }   // F2: tótem de cada sucursal (solo ADMIN, solo encendido). Fase 4: la tienda online ya no tiene una sucursal predeterminada (cada compra elige su sucursal de retiro).
     document.getElementById('msInterruptor').addEventListener('click', async ()=>{
       const quiere = !MLSuc.enabled;
@@ -18805,7 +19183,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     if(userRole !== 'ADMIN' || !MLSuc.enabled || MLSuc.propios().length < 2){ box.innerHTML = ''; return; }
     let totems = null;
     try{ totems = ((await functions.httpsCallable('adminClavesProfesionales')({ accion:'listar' })).data || {}).totems || []; }
-    catch(e){ box.innerHTML = `<div class="sv-row-meta" style="margin:14px 2px 8px;">No se pudo leer la lista de tótems: ${escapeHTML(e.message || String(e))}</div>`; return; }
+    catch(e){ box.innerHTML = `<div class="sv-row-meta" style="margin:14px 2px 8px;">No se pudo leer la lista de tótems: ${escapeHTML(e.message || String(e))}</div>`; delete box.dataset.msListo; return; }
     if(!document.getElementById('msTotems')) return;
     // 2-dic (dueña): este bloque es SOLO un resumen de los tótems y su estado. Toda la configuración (medios de pago, inventario, reservas, terminal Point y clave)
     // está en «Editar → Cobros y tótem» de cada sucursal: «Configurar» abre esa pestaña. Cada tótem queda ligado a SU sucursal.
@@ -18825,6 +19203,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     const sinTotem = MLSuc.propios().filter(l=> l.id !== MLSuc.sede && !conTotem.has(l.id)).map(l=> `<div class="sv-row" data-ms-sin-totem="${escapeHTML(l.id)}" style="margin-bottom:8px;"><div class="sv-row-info"><div class="sv-row-nombre">Tótem ${escapeHTML(l.nombre || l.id)}</div><div class="sv-row-meta">Esta sucursal todavía no tiene tótem</div></div><button type="button" class="sv-btn sv-btn-outline" data-ms-configurar="${escapeHTML(l.id)}">Configurar</button></div>`).join('');
     box.innerHTML = `<div class="sv-row-meta" style="margin:14px 2px 8px;font-weight:600;">Tótem de cada sucursal</div>${filas + sinTotem || '<div class="cx-empty">No hay tótems configurados.</div>'}`;
     box.querySelectorAll('[data-ms-configurar]').forEach(b=> b.addEventListener('click', ()=> mlAbrirCobrosTotem(b.dataset.msConfigurar)));
+    box.dataset.msListo = '1';
   }
 
   function lvVolverAgenda(){
@@ -23687,12 +24066,27 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   }
 
   /* ---------- lista de profesionales ---------- */
+  // Parámetros con que se pintó la lista visible (null = nada válido pintado: primera vez, error o carga en curso).
+  let cxProsFirma = null;
+  function cxFirmaPros(){ return [MODE, userRole, (auth.currentUser && auth.currentUser.uid) || '', MLSuc.enabled ? 1 : 0, MLSuc.activa() || ''].join('|'); }
+  function cxSubPros(){
+    // PROVIDENCIA (revisión, 9-dic): subtítulo por sucursal (957b056 + abb79b9). Apagada no corre (cxPorSucursal() es false).
+    if(cxPorSucursal()) document.getElementById('cxSub').textContent = cxSucTarifa()
+      ? (cxEsSede() ? 'Comisiones de ' + MLSuc.nombreDe(cxSucTarifa()) + ' (sede principal: la tarifa de siempre).' : 'Comisiones de ' + MLSuc.nombreDe(cxSucTarifa()) + '. Los cambios rigen desde que los guardas; las comisiones ya contabilizadas conservan su porcentaje.')
+      : 'Solo lectura: elige una sucursal en el selector de arriba para editar sus comisiones.';
+  }
   async function cxCargarPros(){
     if(userRole === 'BARBER') return;   // tarifas de TODOS los profesionales -- nunca un barbero
     const grid = document.getElementById('cxPros');
-    grid.innerHTML = '<div class="cx-empty">Cargando...</div>';
-    await cargarCatalogo();
-    await cxCargarTarifas();
+    const firma = cxFirmaPros(), silencioso = firma === cxProsFirma;
+    // Volver con EXACTAMENTE la misma sucursal, usuario y rol: la lista ya pintada (y su subtítulo) queda a la vista mientras se actualiza.
+    if(silencioso) cxSubPros();
+    else grid.innerHTML = '<div class="cx-empty">Cargando...</div>';
+    cxProsFirma = null;
+    const espera = cargarCatalogo().then(()=> cxCargarTarifas());
+    if(silencioso) mlCargaDiscretaMientras('cx', espera);
+    await espera;
+    if(cxFirmaPros() !== firma) return;   // cambió la sucursal, el usuario o el rol mientras se leía: no se pinta lo anterior
 
     if(MODE === 'api'){
       try{
@@ -23721,11 +24115,9 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     // 2-dic: con «Todas» no se edita (cada sucursal tiene la suya): el mismo recuadro queda deshabilitado y el subtítulo lo explica
     if(genInput){ genInput.disabled = cxSoloLectura(); if(cxSoloLectura()) genInput.value = ''; }
     document.getElementById('cxGeneralGuardar').disabled = cxSoloLectura();
-    // PROVIDENCIA (revisión, 9-dic): subtítulo por sucursal (957b056 + abb79b9), sin la firma «sin salto» de 23c0f8b0. Apagada no corre (cxPorSucursal() es false).
-    if(cxPorSucursal()) document.getElementById('cxSub').textContent = cxSucTarifa()
-      ? (cxEsSede() ? 'Comisiones de ' + MLSuc.nombreDe(cxSucTarifa()) + ' (sede principal: la tarifa de siempre).' : 'Comisiones de ' + MLSuc.nombreDe(cxSucTarifa()) + '. Los cambios rigen desde que los guardas; las comisiones ya contabilizadas conservan su porcentaje.')
-      : 'Solo lectura: elige una sucursal en el selector de arriba para editar sus comisiones.';
+    cxSubPros();
     cxPintarPros();
+    cxProsFirma = firma;
   }
 
   function cxPintarPros(){
@@ -24025,7 +24417,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         return;
       }
     } else {
-      try{ d = await cxReporteServidor(); }
+      const sucR = MLSuc.activa();   // P5: apagada siempre null
+      try{ d = await cxReporteServidor(); if(MLSuc.activa() !== sucR) return; }
       catch(e){
         tb.innerHTML = `<tr><td colspan="7" class="cx-empty">No se pudo calcular el reporte: ${escapeHTML(e.message || String(e))}</td></tr>`;
         return;
@@ -24430,8 +24823,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     tb.innerHTML = '<tr><td colspan="4" class="cx-empty">Calculando...</td></tr>';
 
     let d;
+    const sucP = MLSuc.activa();   // P5: apagada siempre null
     try{
       const r = await functions.httpsCallable('obtenerReportePropinas')({ desde: from, hasta: to });
+      if(MLSuc.activa() !== sucP) return;   // respuesta de otra sucursal: la pinta el pedido nuevo
       d = r.data;
       msPintarPorSucursal(document.getElementById('tpTabla').closest('table'), 'tpPorSucursal', d.porSucursal, [{k:'total',label:'Propinas',tipo:'money'},{k:'cantidad',label:'Cantidad',tipo:'n'}]);   // MULTISUCURSAL (E3b)
     }catch(e){
@@ -24440,6 +24835,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     }
     const rows = soloBarberId ? d.rows.filter(r=> r.barberId === soloBarberId) : d.rows;
     const estados = await tpCargarEstados(rows, from, to);
+    if(MLSuc.activa() !== sucP) return;
     tpRep = { from, to, rows, estados, sinAsignar: d.sinAsignar };
 
     const totalAsignadas = rows.reduce((s,r)=> s + r.totalPropinas, 0);
@@ -27989,16 +28385,15 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     if(!filas.length) return '';
     return `<div class="pc-desc" data-ms-precio-sucursal>${filas.map(k=> escapeHTML(MLSuc.nombreDe(k) + ': ' + cxClp(Number(p.precioPorLocal[k])))).join(' · ')}</div>`;
   }
-  /** F2: el precio propio de un producto por sucursal lo edita solo ADMIN, con la multisucursal encendida y 2+ sucursales propias. */
+  /** La disponibilidad de un producto por sucursal la edita solo ADMIN, con la multisucursal encendida y 2+ sucursales propias. El PRECIO es uno solo (dueña, 16-dic). */
   function msProductoPrecioEditable(){ return userRole === 'ADMIN' && MLSuc.enabled && MLSuc.propios().length >= 2; }
   /** Lee los campos de precio por sucursal del editor: devuelve {mapa|null} (solo valores válidos) o null si esa parte del editor no está activa. */
   /** 2-dic: {local, precio} = precio que el ADMIN escribió para la sucursal del selector (o null: «Todas», apagado o campo inválido). */
-  function msLeerPrecioProducto(){
-    if(!msProductoPrecioEditable()) return null;
-    const i = document.getElementById('pcmPrecio'); const local = i.dataset.msLocal || '';
-    const v = Number(i.value);
-    if(!local || i.value.trim() === '' || !Number.isFinite(v) || v < 0) return null;
-    return { local, precio: Math.round(v) };
+  /** Precios antiguos por sucursal que todavía tenga el producto (de sucursales que existen): al guardar se quitan y queda el precio único. */
+  function msPreciosAntiguos(p){
+    if(userRole !== 'ADMIN' || !MLSuc.enabled || !p || !p.precioPorLocal || typeof p.precioPorLocal !== 'object') return [];
+    const hay = new Set(MLSuc.propios().map(l=> l.id));
+    return Object.keys(p.precioPorLocal).filter(k=> hay.has(k));
   }
   function pcFilaProducto(p){
     const stockBajo = (p.stock ?? 0) <= PC_UMBRAL_STOCK_BAJO;
@@ -28438,30 +28833,29 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     precioInput.readOnly = userRole !== 'ADMIN';
     precioInput.title = userRole !== 'ADMIN' ? 'Cambiar el precio es exclusivo de un administrador' : '';
     precioInput.dataset.msLocal = ''; precioInput.dataset.msSede = '';
-    // MULTISUCURSAL (E3b): precio por sucursal visible (solo lectura); la venta con precio propio sigue bloqueada hasta autorizar la propuesta de núcleo 001.
+    // PRECIO ÚNICO (dueña, 16-dic): «Precio» es siempre el precio general, para todas las sucursales. Debajo queda solo la disponibilidad por sucursal.
     (()=>{
+      document.getElementById('pcmPrecioLbl').textContent = 'Precio';
       const caja = document.getElementById('pcmPrecioSucursalBox'); if(!caja) return;
-      if(msProductoPrecioEditable()){   // 2-dic (dueña): precio y disponibilidad se cambian SOLO en la sucursal del selector; las demás se ven como referencia
+      const crudo = (typeof productsCrudos !== 'undefined' && productsCrudos.find(x=> x.id === p.id)) || p;
+      const antiguos = msPreciosAntiguos(crudo).filter(k=> Number(crudo.precioPorLocal[k]) !== Number(crudo.price));
+      const avisoAntiguo = antiguos.length ? `<div data-pcm-precio-antiguo style="margin:0 0 6px;">Hay un precio antiguo distinto en ${antiguos.map(k=> escapeHTML(MLSuc.nombreDe(k)) + ' (' + cxClp(Number(crudo.precioPorLocal[k])) + ')').join(', ')}. Al guardar se quita y queda el mismo precio en todas.</div>` : '';
+      if(msProductoPrecioEditable()){
+        precioInput.value = crudo.price ?? 0;
+        precioInput.title = 'El mismo precio en todas las sucursales';
         caja.style.display = '';
         const a = MLSuc.activa(); const concreta = !!a && a !== 'all' && a !== '__ninguna__';
-        const crudo = (typeof productsCrudos !== 'undefined' && productsCrudos.find(x=> x.id === p.id)) || p;
-        const efectivo = (loc)=> (crudo.precioPorLocal && Number.isFinite(Number(crudo.precioPorLocal[loc]))) ? Number(crudo.precioPorLocal[loc]) : (Number(crudo.price) || 0);
-        const esSede = concreta && a === MLSuc.sede;   // 5-dic (D9): la sede principal conserva SIEMPRE el precio general y su disponibilidad general (sin precio ni «no disponible» propios)
-        document.getElementById('pcmPrecioLbl').textContent = concreta ? 'Precio en ' + MLSuc.nombreDe(a) : 'Precio';
-        precioInput.value = esSede ? (crudo.price ?? 0) : (concreta ? efectivo(a) : (crudo.price ?? 0));
-        precioInput.readOnly = !concreta;
-        precioInput.title = esSede ? 'El precio de ' + MLSuc.nombreDe(a) + ' es el precio general (lo usan también las sucursales sin precio propio)' : (concreta ? 'Cambia solo el precio de ' + MLSuc.nombreDe(a) : 'Elige una sucursal en el selector de arriba para cambiar su precio');
-        precioInput.dataset.msLocal = (concreta && !esSede) ? a : '';
-        precioInput.dataset.msSede = esSede ? '1' : '';
-        document.getElementById('pcmPrecioSucursalLbl').textContent = concreta ? 'Otras sucursales (solo referencia)' : 'Precio por sucursal (elige una sucursal arriba para editar)';
-        const otras = MLSuc.propios().filter(l=> !concreta || l.id !== a);
-        document.getElementById('pcmPrecioSucursal').innerHTML = otras.map(l=> `<div style="display:flex;gap:10px;justify-content:space-between;margin:2px 0;"><span>${escapeHTML(l.nombre || l.id)}</span><span>${cxClp(efectivo(l.id))}${crudo.activoPorLocal && crudo.activoPorLocal[l.id] === false ? ' · no disponible' : ''}</span></div>`).join('')
-          + ((concreta && !esSede) ? `<label class="pc-desc" style="display:flex;gap:6px;align-items:center;margin:8px 0 0;" title="Si lo desmarcas, este producto NO se vende en ${escapeHTML(MLSuc.nombreDe(a))} (en las demás sigue igual)"><input type="checkbox" data-pcm-activo-suc="${escapeHTML(a)}" ${crudo.activoPorLocal && crudo.activoPorLocal[a] === false ? '' : 'checked'}> Disponible en ${escapeHTML(MLSuc.nombreDe(a))}</label>` : '');
+        const casilla = concreta && a !== MLSuc.sede;   // 5-dic (D9): la sede principal conserva su disponibilidad general (sin «no disponible» propio)
+        document.getElementById('pcmPrecioSucursalLbl').textContent = casilla ? 'Disponibilidad en ' + MLSuc.nombreDe(a) : 'Disponibilidad por sucursal';
+        document.getElementById('pcmPrecioSucursal').innerHTML = avisoAntiguo
+          + MLSuc.propios().filter(l=> !casilla || l.id !== a).map(l=> `<div style="display:flex;gap:10px;justify-content:space-between;margin:2px 0;"><span>${escapeHTML(l.nombre || l.id)}</span><span>${crudo.activoPorLocal && crudo.activoPorLocal[l.id] === false ? 'No disponible' : 'Disponible'}</span></div>`).join('')
+          + (casilla ? `<label class="pc-desc" style="display:flex;gap:6px;align-items:center;margin:8px 0 0;" title="Si lo desmarcas, este producto NO se vende en ${escapeHTML(MLSuc.nombreDe(a))} (en las demás sigue igual)"><input type="checkbox" data-pcm-activo-suc="${escapeHTML(a)}" ${crudo.activoPorLocal && crudo.activoPorLocal[a] === false ? '' : 'checked'}> Disponible en ${escapeHTML(MLSuc.nombreDe(a))}</label>` : '');
         return;
       }
       const nota = msPrecioProductoNota(p);
-      caja.style.display = nota ? '' : 'none';
-      document.getElementById('pcmPrecioSucursal').innerHTML = nota ? nota.replace(/^<div[^>]*>/, '').replace(/<\/div>$/, '') + '<br>Cada sucursal cobra su precio propio; en las demás se cobra el general ' + cxClp(p.price) + '.' : '';
+      caja.style.display = (nota || avisoAntiguo) ? '' : 'none';
+      if(nota || avisoAntiguo) document.getElementById('pcmPrecioSucursalLbl').textContent = 'Precio antiguo por sucursal';
+      document.getElementById('pcmPrecioSucursal').innerHTML = avisoAntiguo || (nota ? nota.replace(/^<div[^>]*>/, '').replace(/<\/div>$/, '') : '');
     })();
     document.getElementById('pcmDescripcion').value = p.description || '';
     pcmFotos = Array.isArray(p.photos) ? p.photos.slice() : [];
@@ -28553,24 +28947,19 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     const btn = document.getElementById('pcmGuardar');
     btn.disabled = true; const textoOriginal = btn.textContent; btn.textContent = 'Guardando...';
     try{
-      // 2-dic: con la multisucursal encendida (ADMIN, 2+ sucursales) el campo «Precio» es el de la sucursal del selector: el precio GENERAL no se toca.
+      // PRECIO ÚNICO (dueña, 16-dic): el campo «Precio» cambia siempre el precio general.
       const crudoMs = (typeof productsCrudos !== 'undefined' && productsCrudos.find(x=> x.id === id)) || p;
-      if(msProductoPrecioEditable() && document.getElementById('pcmPrecio').dataset.msSede !== '1'){ if(Number.isFinite(Number(crudoMs.price)) && crudoMs.price !== undefined && crudoMs.price !== null) payload.price = Number(crudoMs.price); else delete payload.price; }
       // 3-dic (dueña): el precio general va por el servidor; el resto del producto como siempre (merge:true, una escritura puntual).
       if(MLSuc.enabled && 'price' in payload){ await guardarPrecioServidor('producto', id, crudoMs.price, payload.price, null, null); }   // PROVIDENCIA (B08, 9-dic): apagada, el precio se guarda como en el vivo (set merge)
       await db.collection('products').doc(id).set(payload, { merge:true });
       Object.assign(p, payload); // la caché queda igual de al tiro que Firestore
-      // F2: precio propio por sucursal (solo ADMIN, encendido). `update` REEMPLAZA el mapa completo (con set+merge una sucursal vaciada no se podría quitar).
-      const ps = msLeerPrecioProducto();
+      // Precio único: un precio antiguo por sucursal se quita (el servidor solo admite borrarlo; solo ADMIN, encendida).
+      const antiguos = msPreciosAntiguos(crudoMs);
+      if(antiguos.length){
+        await functions.httpsCallable('guardarPrecio')({ tipo:'producto', id, porLocal: Object.fromEntries(antiguos.map(k=> [k, null])) });
+        for(const o of [p, crudoMs]){ const m = { ...(o.precioPorLocal || {}) }; antiguos.forEach(k=> delete m[k]); o.precioPorLocal = m; delete o.precioVigente; }
+      }
       if(msProductoPrecioEditable()){
-        if(ps){
-          const actual = (crudoMs.precioPorLocal && Number.isFinite(Number(crudoMs.precioPorLocal[ps.local]))) ? Number(crudoMs.precioPorLocal[ps.local]) : (Number(crudoMs.price) || 0);
-          if(ps.precio !== actual){   // solo la clave de ESA sucursal; las demás y el precio general quedan intactos
-            await functions.httpsCallable('guardarPrecio')({ tipo:'producto', id, porLocal: { [ps.local]: Math.round(Number(ps.precio)) } });   // 3-dic: por el servidor
-            p.precioPorLocal = { ...(p.precioPorLocal || {}), [ps.local]: ps.precio };
-            if(crudoMs !== p) crudoMs.precioPorLocal = { ...(crudoMs.precioPorLocal || {}), [ps.local]: ps.precio };
-          }
-        }
         // R3: disponibilidad por sucursal (la valida el servidor: `establecerDisponibilidadProducto`, con auditoría)
         for(const c of document.querySelectorAll('#pcmPrecioSucursal [data-pcm-activo-suc]')){
           const loc = c.dataset.pcmActivoSuc; const quiere = !!c.checked; const hoy = !(p.activoPorLocal && p.activoPorLocal[loc] === false);
@@ -28582,7 +28971,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       cerrarModales();
       pcEditorProductoId = null;
       pintarCatalogoProductos(); // repinta desde la caché ya actualizada -- 0 lecturas nuevas
-      showToast(ps ? 'Producto actualizado — precio y disponibilidad de ' + MLSuc.nombreDe(ps.local) + ' (las demás sucursales no cambian)' : 'Producto actualizado — ya se ve así en todo el sistema');
+      showToast('Producto actualizado — ya se ve así en todo el sistema');
     }catch(e){ showToast('No se pudo guardar: ' + (e.message || e)); }
     btn.disabled = false; btn.textContent = textoOriginal;
   });
@@ -28834,6 +29223,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     const venEncendida = ()=> MLSuc.enabled === true;
     /** Parámetro de sucursal: id | 'todas' | '' (apagado: no se manda) | null (encendido sin sucursal asignada: no se pide nada). */
     const venLoc = ()=> venEncendida() ? locParam() : '';
+    /** 3-dic (dueña: sin parpadeo al volver): firma de lo pintado = filtros del servidor (sucursal, búsqueda, período, profesional) + página + usuario y rol. */
+    const venFirmaUsuario = (f, pagina)=> JSON.stringify([f, pagina, (auth.currentUser && auth.currentUser.uid) || '', userRole || '']);
     function venAsegurarUI(){
       estilo();
       if($('mlPvBusq')) return;
@@ -28917,7 +29308,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     }
     async function venCargar(){
       const loc = venLoc(); const mi = ++VEN.seq;
-      if(loc === null){ VEN.items = []; VEN.total = 0; VEN.paginas = 1; VEN.error = null; VEN.cargado = true; VEN.cursores = null; VEN.resumen = { cantidad: 0, unidades: 0, total: 0, comision: 0 }; VEN.contadores = null; venRepintar(); return; }
+      if(loc === null){ VEN.firmaPintada = null; VEN.items = []; VEN.total = 0; VEN.paginas = 1; VEN.error = null; VEN.cargado = true; VEN.cursores = null; VEN.resumen = { cantidad: 0, unidades: 0, total: 0, comision: 0 }; VEN.contadores = null; venRepintar(); return; }
       const [desde, hasta] = pvRango(chipActual());
       const q = $('mlPvQ') ? $('mlPvQ').value.trim() : '';
       const datos = { pagina: VEN.pagina, limite: POR_PAGINA };
@@ -28938,9 +29329,11 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         VEN.truncado = d.truncado === true; VEN.items = Array.isArray(d.items) ? d.items : []; VEN.total = Number(d.total) || 0; VEN.paginas = Math.max(1, Number(d.paginas) || 1); VEN.pagina = Number(d.pagina) || VEN.pagina; VEN.resumen = d.resumen || null; VEN.contadores = d.contadores || null; VEN.error = null; VEN.cargado = true;
         VEN.indiceIncompleto = d.indiceIncompleto === true; VEN.cursores = d.cursores ? { firma, pagina: VEN.pagina, primero: d.cursores.primero, ultimo: d.cursores.ultimo } : null;
         if(datos.incluirPorcentaje){ VEN.pct = d.comisionPct != null ? d.comisionPct : null; VEN.pctEstado = d.comisionPctEstado || null; }
-        if(pideProf && Array.isArray(d.profesionales)){ VEN.profesionales = d.profesionales; VEN.pedirProf = false; VEN.locListas = loc; const antes = VEN.prof; venPintarSelector(); if(antes !== VEN.prof){ VEN.pagina = 1; return venCargar(); } }
+        if(pideProf && Array.isArray(d.profesionales)){ VEN.profesionales = d.profesionales; VEN.pedirProf = false; VEN.locListas = loc; const antes = VEN.prof; venPintarSelector(); if(antes !== VEN.prof){ VEN.pagina = 1; VEN.firmaPintada = null; const tbP = $('pvTabla'); if(tbP) tbP.innerHTML = '<tr><td colspan="6" class="cx-empty">Cargando...</td></tr>'; return venCargar(); } }
+        VEN.firmaPintada = venFirmaUsuario(firma, VEN.pagina);   // 3-dic: qué quedó pintado
       }catch(e){
         if(mi !== VEN.seq) return;
+        VEN.firmaPintada = null;
         VEN.items = []; VEN.total = 0; VEN.error = msjError(e); VEN.cargado = true; VEN.cursores = null;
       }
       venRepintar();
@@ -28949,12 +29342,16 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       async abrir(){
         if(userRole === 'RECEPTION') return;   // Recepción solo ve «Pedidos online» dentro de Productos (nada de ventas ni comisiones)
         venAsegurarUI();
-        const tbody = $('pvTabla'); if(tbody){ tbody.innerHTML = '<tr><td colspan="6" class="cx-empty">Cargando...</td></tr>'; }
+        // 3-dic: si lo pintado es EXACTAMENTE lo que se va a pedir (sucursal, búsqueda, período, profesional, página 1, usuario y rol), queda a la vista mientras se actualiza.
+        const firmaAbrir = ()=>{ const [fd, fh] = pvRango(chipActual()); return venFirmaUsuario(JSON.stringify([venLoc(), $('mlPvQ') ? $('mlPvQ').value.trim() : '', fd || '', fh || '', VEN.prof || '']), 1); };
+        const silencioso = VEN.cargado && !VEN.error && !!VEN.firmaPintada && VEN.firmaPintada === firmaAbrir();
+        const tbody = $('pvTabla'); if(tbody && !silencioso){ tbody.innerHTML = '<tr><td colspan="6" class="cx-empty">Cargando...</td></tr>'; }
         try{ await cargarCatalogo(); }catch(e){}   // nombres de profesionales de ventas antiguas (igual que siempre)
         const loc = venLoc();
         if(VEN.locListas !== loc){ VEN.prof = ''; VEN.profesionales = null; venPintarSelector(); }   // otra sucursal: el selector se reconstruye y vuelve a «Todos»
+        if(silencioso && tbody && VEN.firmaPintada !== firmaAbrir()){ tbody.innerHTML = '<tr><td colspan="6" class="cx-empty">Cargando...</td></tr>'; }   // algo cambió durante la espera: como siempre
         VEN.pedirProf = true;                                                                          // la lista de profesionales se vuelve a pedir al abrir (y al cambiar de sucursal)
-        VEN.pagina = 1; VENTAS.aplicarFiltro();
+        VEN.pagina = 1; const espera = VENTAS.aplicarFiltro(); if(silencioso) mlCargaDiscretaMientras('pv', espera);
       },
       /** Cambió el período (o se pidió «Buscar»): misma validación de siempre y vuelta a la página 1. */
       aplicarFiltro(){
@@ -28963,7 +29360,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         const [desde, hasta] = pvRango(chipActual());
         if(!desde || !hasta || hasta < desde){ showToast('Elige un rango de fechas válido'); return; }
         $('pvPeriodoTxt').textContent = `${cxFmtFechaCorta(desde)} - ${cxFmtFechaCorta(hasta)}`;
-        VEN.pagina = 1; venCargar();
+        VEN.pagina = 1; return venCargar();
       },
       reiniciar(){ VEN.pagina = 1; VEN.prof = ''; VEN.profesionales = null; VEN.pedirProf = true; VEN.locListas = undefined; VEN.pct = null; VEN.pctEstado = null; if($('pvProf')) venPintarSelector(); },
       profesional(){ return VEN.prof; },
@@ -29393,7 +29790,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       // las listas abiertas vuelven a la página 1 de la sucursal nueva
       const vp = $('vistaProductos'); if(!vp || vp.style.display === 'none') { if(permitido()) sondear(); return; }
       if($('pvPedidosPanel') && $('pvPedidosPanel').style.display !== 'none'){ pedRepintar(); pedCargar(); }
-      if($('pvCatalogo') && $('pvCatalogo').style.display !== 'none'){ CAT.pagina = 1; catCargar(); }
+      if($('pvCatalogo') && $('pvCatalogo').style.display !== 'none'){ CAT.pagina = 1; catRepintar(); catCargar(); }
       if($('pvVentas') && $('pvVentas').style.display !== 'none'){ VEN.pagina = 1; }   // las ventas las recarga el repintado de la vista activa (pvCargar)
       sondear();
     }
@@ -29491,7 +29888,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       if(S.cargando && !d){ box.innerHTML = '<div class="ml-pp-msg" role="status" aria-busy="true"><span class="ml-pp-spin"></span>Cargando…</div>'; return; }
       if(S.error){ box.innerHTML = `<div class="ml-pp-msg">No se pudo cargar: ${escapeHTML(S.error)}</div>`; return; }
       if(!d){ box.innerHTML = '<div class="ml-pp-msg">Sin ventas de productos en este periodo</div>'; return; }
-      box.style.opacity = S.cargando ? '.55' : '';
+      box.style.opacity = S.cargando && !S.silencioso ? '.55' : '';
       if(!(Number(d.total) > 0)){ box.innerHTML = '<div class="ml-pp-msg" data-ml-pp-vacio>Sin ventas de productos en este periodo</div>'; return; }
       const meses = Array.isArray(d.meses) ? d.meses : [];
       const todas = d.multisucursal === true && d.localId === 'todas';
@@ -29521,12 +29918,17 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const l = loc();
       const mi = ++S.seq;
       if(l === undefined){ S.datos = null; S.error = null; S.cargando = false; pintar(); return; }
+      const clave = JSON.stringify([(auth.currentUser && auth.currentUser.uid) || '', userRole, l]);
+      if(S.datos && S.clave !== clave) S.datos = null;   // 3-dic: datos de OTRA sucursal o de otro usuario jamás se muestran (ni atenuados) mientras llega lo nuevo
+      S.silencioso = !!S.datos && S.mesesDatos === S.meses;   // mismos parámetros ya pintados: se actualiza sin atenuar
       S.cargando = true; S.error = null; pintar();
       const datos = { meses: S.meses }; if(l) datos.localId = l;
       try{
-        const r = await functions.httpsCallable('obtenerProductosVendidosPorProfesional')(datos);
+        const pedido = functions.httpsCallable('obtenerProductosVendidosPorProfesional')(datos);
+        if(S.silencioso) mlCargaDiscretaMientras('pp', pedido);
+        const r = await pedido;
         if(mi !== S.seq) return;
-        S.datos = (r && r.data) || null;
+        S.datos = (r && r.data) || null; S.clave = clave; S.mesesDatos = datos.meses;
       }catch(e){
         if(mi !== S.seq) return;
         S.datos = null; S.error = String((e && e.message) || e || 'error desconocido');
@@ -30376,7 +30778,11 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         // Recién ahora (correo y cuenta ya resueltos) se crea, si corresponde, la ficha de profesional.
         if(!(await usCrearFichaProfesional(datos))){ btn.disabled = false; btn.textContent = 'Guardar'; return; }
         const barber = datos.barberId ? (cfgBarberos.find(b=> b.id === datos.barberId) || null) : null;
-        const nuevo = { id: uid, ...datos, active:true, barber };
+        // 18-dic (P0): con la operación interna apagada, una cuenta de una sucursal en preparación se crea INACTIVA (su plan de rol, permisos y sucursal queda guardado): activa abriría Ñuñoa.
+        const sucPlan = (document.getElementById('usSucursalesRecZona').style.display !== 'none') ? [...document.querySelectorAll('#usSucursalesRec input:checked')].map(i=> i.value)
+          : ((datos.barberId && (cfgBarberosTodos.find(b=> b.id === datos.barberId) || {}).localId) ? [(cfgBarberosTodos.find(b=> b.id === datos.barberId) || {}).localId] : []);
+        const enPrepPlan = !MLSuc.enabled && sucPlan.some(lid=> { const l = MLSuc.internas().find(x=> x.id === lid); return !!l && l.agendaExterna === true; });
+        const nuevo = { id: uid, ...datos, active: !enPrepPlan, barber };
         try{ await db.collection('staff').doc(uid).set(nuevo); }
         catch(e){ btn.disabled = false; btn.textContent = 'Guardar'; return showToast('Cuenta ' + (esReutilizada ? 'vinculada' : 'creada') + ', pero no se pudo guardar la ficha: ' + e.message); }
         usLista.push(nuevo);
@@ -30386,7 +30792,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
           try{ await functions.httpsCallable('asignarStaffSucursales')({ uid, localIds: sucElegidas }); nuevo.localIds = sucElegidas; }
           catch(e){ showToast('La cuenta quedó creada, pero no se pudieron asignar sus sucursales: ' + (e.message || e) + ' (asígnalas en Locales)'); }
         }
-        showToast(esReutilizada
+        if(enPrepPlan) showToast('Cuenta guardada como INACTIVA: su plan queda listo y se activa cuando se encienda la operación interna de la sucursal en preparación.');
+        else showToast(esReutilizada
           ? `${datos.name} ahora también forma parte del equipo (${datos.role === 'BARBER' ? 'profesional' : datos.role === 'ADMIN' ? 'administración' : 'recepción'}) -- conserva su cuenta y contraseña actuales`
           : `Acceso creado · le llegó un correo a ${datos.email} para que defina su contraseña`);
       }
@@ -31827,12 +32234,18 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
 
   async function mostrarClientes(){
     if(barberoBloqueado()) return;
-    if(!(await rcClientes.permitido())) return;   // RC: solo administración (comprobación fuerte con la ficha real)
+    // 3-dic (sin «salto»): con el permiso ya conocido se cambia al instante; si la comprobación es antigua (> 30 s) el apartado aparece SIN mostrar su
+    // contenido hasta que la ficha real lo confirma. Sin permiso conocido: se comprueba primero, como antes.
+    const conocido = rcClientes.admin(), verificar = conocido && !rcClientes.adminVigente();
+    if(!conocido && !(await rcClientes.permitido())) return;   // RC: solo administración (comprobación fuerte con la ficha real)
     ocultarVistasPanel();
     sbCerrarVistaSemana();
     document.getElementById('kpiRow').style.display = 'none';
+    vistaVerificando('vistaClientes', verificar);
     document.getElementById('vistaClientes').style.display = '';
     ocultarFlotante(true);
+    if(conocido && !(await rcClientes.permitido())){ volverInicioTrasRechazo('vistaClientes'); return; }
+    vistaVerificando('vistaClientes', false);
     clCargar();
   }
 
