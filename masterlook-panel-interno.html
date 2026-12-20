@@ -6046,6 +6046,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
 
           <div class="cu-box" style="margin-top:8px;">
             <div class="cu-box-title">Comisiones, descuentos y código promocional</div>
+            <div id="pcmComisionesPriv">   <!-- CP1 · confidencialidad: solo Administración (los valores viven en settings/comisionesProductos.porProducto) -->
 
             <label class="cu-tgl" style="margin-bottom:14px;">
               <span class="mg-sw"><input type="checkbox" id="pcmAceptaCodigo"><span class="mg-sw-track"></span></span>
@@ -6080,6 +6081,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
               <label>Tope de descuento para este producto (%) — opcional</label>
               <input type="number" id="pcmDescuentoTope" min="0" max="100" step="0.1" placeholder="Usa el tope general" style="max-width:160px;">
             </div>
+            </div>   <!-- /pcmComisionesPriv -->
 
             <!-- Descuento especial al reservar -- SEPARADO del código
                  promocional/comisiones de arriba (Tienda): campos propios
@@ -28790,8 +28792,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         comisionOnlineCodigoGeneral: d.comisionOnlineCodigoGeneral ?? 5,
         descuentoCodigoGeneral: d.descuentoCodigoGeneral ?? 10,
         descuentoMaximoGlobal: d.descuentoMaximoGlobal ?? 20,
+        porProducto: (d.porProducto && typeof d.porProducto === 'object') ? d.porProducto : {},   // CP1: campos privados por producto (solo Administración los lee)
+        privadosCerrado: d.productosPrivadosCerrado === true,                                      // CP1: true = ya NO se copian al producto público (lo pone la migración al terminar)
       };
-    }catch(e){ pcConfigGeneralCache = { comisionPresencialGeneral:10, comisionOnlineCodigoGeneral:5, descuentoCodigoGeneral:10, descuentoMaximoGlobal:20 }; }
+    }catch(e){ pcConfigGeneralCache = { comisionPresencialGeneral:10, comisionOnlineCodigoGeneral:5, descuentoCodigoGeneral:10, descuentoMaximoGlobal:20, porProducto:{}, privadosCerrado:false }; }
     return pcConfigGeneralCache;
   }
 
@@ -28866,7 +28870,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     if(!p.category) selCat.value = '';
 
     const cfg = await pcConfigGeneral();
-    document.getElementById('pcmAceptaCodigo').checked = p.aceptaCodigoPromo === true;
+    const privProd = (cfg.porProducto && cfg.porProducto[p.id]) || {};
+    const pv = (k)=> (k in privProd ? privProd[k] : p[k]);   // CP1: lo privado manda; si falta, el campo que aun traiga el producto
+    document.getElementById('pcmComisionesPriv').style.display = userRole === 'ADMIN' ? '' : 'none';   // CP1: solo Administración ve y edita comisiones/descuentos/código
+    document.getElementById('pcmAceptaCodigo').checked = pv('aceptaCodigoPromo') === true;
 
     const personalizar = (idModo, idPct, idRef, valorModo, valorPct, general, sufijo)=>{
       const esPersonalizado = valorModo === 'personalizado';
@@ -28876,10 +28883,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       num.disabled = !esPersonalizado;
       document.getElementById(idRef).textContent = esPersonalizado ? '' : `Usando la general: ${general}%${sufijo || ''}`;
     };
-    personalizar('pcmDescuentoModo','pcmDescuentoPct','pcmDescuentoRef', p.descuentoModo, p.descuentoPersonalizadoPct, cfg.descuentoCodigoGeneral);
-    personalizar('pcmComisionPresencialModo','pcmComisionPresencialPct','pcmComisionPresencialRef', p.comisionPresencialModo, p.comisionPresencialPct, cfg.comisionPresencialGeneral);
-    personalizar('pcmComisionOnlineModo','pcmComisionOnlinePct','pcmComisionOnlineRef', p.comisionOnlineCodigoModo, p.comisionOnlineCodigoPct, cfg.comisionOnlineCodigoGeneral);
-    document.getElementById('pcmDescuentoTope').value = p.descuentoMaximoPct ?? '';
+    personalizar('pcmDescuentoModo','pcmDescuentoPct','pcmDescuentoRef', pv('descuentoModo'), pv('descuentoPersonalizadoPct'), cfg.descuentoCodigoGeneral);
+    personalizar('pcmComisionPresencialModo','pcmComisionPresencialPct','pcmComisionPresencialRef', pv('comisionPresencialModo'), pv('comisionPresencialPct'), cfg.comisionPresencialGeneral);
+    personalizar('pcmComisionOnlineModo','pcmComisionOnlinePct','pcmComisionOnlineRef', pv('comisionOnlineCodigoModo'), pv('comisionOnlineCodigoPct'), cfg.comisionOnlineCodigoGeneral);
+    document.getElementById('pcmDescuentoTope').value = pv('descuentoMaximoPct') ?? '';
 
     // Descuento especial al reservar -- SEPARADO del código promocional de
     // arriba (pcmDescuentoModo/Pct son de la Tienda); campos propios
@@ -28923,6 +28930,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       photos: pcmFotos.slice(),
       // comisiones, descuento y código -- mismos 8 campos que ya usaban el
       // backend/reglas/resolvers desde el Bloque 1; nunca cambiaron.
+      // CP1: abajo se separan de `payload`: van al mapa privado (y, hasta el cierre, también al producto).
       aceptaCodigoPromo: document.getElementById('pcmAceptaCodigo').checked,
       descuentoModo: modoDe('pcmDescuentoModo'),
       descuentoPersonalizadoPct: modoDe('pcmDescuentoModo') === 'personalizado' ? pctOVacio('pcmDescuentoPct') : null,
@@ -28944,6 +28952,15 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       })(),
     };
 
+    // CP1 · CONFIDENCIALIDAD: los 8 campos privados salen de `payload`. Administración los guarda en settings/comisionesProductos.porProducto.<id>
+    // (y, mientras `productosPrivadosCerrado` no sea true, también en el producto, que es de donde los lee hoy el servidor). Otro rol no envía ninguno.
+    const PC_CAMPOS_PRIVADOS = ['aceptaCodigoPromo','descuentoModo','descuentoPersonalizadoPct','descuentoMaximoPct','comisionPresencialModo','comisionPresencialPct','comisionOnlineCodigoModo','comisionOnlineCodigoPct'];
+    const privados = {};
+    PC_CAMPOS_PRIVADOS.forEach(k=>{ privados[k] = payload[k]; delete payload[k]; });
+    const cfgPriv = await pcConfigGeneral();
+    const esAdminCP = userRole === 'ADMIN';
+    if(esAdminCP && !cfgPriv.privadosCerrado) Object.assign(payload, privados);   // hasta el cierre: igual que hoy (el servidor sigue leyendo del producto)
+
     const btn = document.getElementById('pcmGuardar');
     btn.disabled = true; const textoOriginal = btn.textContent; btn.textContent = 'Guardando...';
     try{
@@ -28951,7 +28968,16 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const crudoMs = (typeof productsCrudos !== 'undefined' && productsCrudos.find(x=> x.id === id)) || p;
       // 3-dic (dueña): el precio general va por el servidor; el resto del producto como siempre (merge:true, una escritura puntual).
       if(MLSuc.enabled && 'price' in payload){ await guardarPrecioServidor('producto', id, crudoMs.price, payload.price, null, null); }   // PROVIDENCIA (B08, 9-dic): apagada, el precio se guarda como en el vivo (set merge)
-      await db.collection('products').doc(id).set(payload, { merge:true });
+      if(esAdminCP){
+        // CP1: producto + mapa privado en UNA escritura atómica (nunca queda uno nuevo y el otro viejo)
+        const lote = db.batch();
+        lote.set(db.collection('products').doc(id), payload, { merge:true });
+        lote.set(db.collection('settings').doc('comisionesProductos'), { porProducto: { [id]: privados } }, { merge:true });
+        await lote.commit();
+        cfgPriv.porProducto[id] = { ...(cfgPriv.porProducto[id] || {}), ...privados };
+      }else{
+        await db.collection('products').doc(id).set(payload, { merge:true });
+      }
       Object.assign(p, payload); // la caché queda igual de al tiro que Firestore
       // Precio único: un precio antiguo por sucursal se quita (el servidor solo admite borrarlo; solo ADMIN, encendida).
       const antiguos = msPreciosAntiguos(crudoMs);
