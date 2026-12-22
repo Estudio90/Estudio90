@@ -7336,6 +7336,26 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     <p class="mg-note" id="cfgReservasPagosAmbasOff" style="display:none;margin-top:14px;color:#B23;font-weight:600;">Con ambos desactivados, el sitio no podrá ofrecer reservas nuevas hasta que actives al menos uno.</p>
 
     <button class="mg-btn solid full" id="cfgGuardarReservasPagos" style="margin-top:18px;">Guardar</button>
+
+    <!-- 22-dic (dueña): ABONO OBLIGATORIO POR FECHA. Solo ADMIN (esta pestaña y la escritura de settings/negocio). Lo exige el SERVIDOR por la fecha del servicio
+         (database/functions/reservas.js, crearReservaTransaccional) para la página web y MAX; recepción y tótem no se ven afectados. -->
+    <div class="pc-cat-card" id="cfgAbonoFechasCard" style="margin-top:28px;">
+      <div class="pc-cat-head">
+        <div class="pc-cat-head-l">
+          <div>
+            <div class="pc-cat-title">Abono obligatorio por fecha</div>
+            <div class="pc-cat-sub">En las fechas que agregues, las reservas nuevas desde la página web y desde MAX (WhatsApp) solo se confirman cuando el abono está pagado (se usa el monto de abono que ya tienes configurado). No cambia las reservas ya confirmadas, ni las que haces desde recepción, ni las del tótem. Cada fecha deja de aplicarse sola cuando pasa.</div>
+          </div>
+        </div>
+      </div>
+      <div id="cfgAbonoFechasLista" style="margin-top:12px;display:flex;flex-direction:column;gap:8px;"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px;">
+        <input type="date" id="cfgAbonoFechaNueva" class="mg-input" style="flex:1 1 150px;min-width:140px;">
+        <select id="cfgAbonoFechaLocal" class="mg-input" style="flex:1 1 180px;min-width:160px;"></select>
+        <button type="button" class="mg-btn ghost" id="cfgAbonoFechaAgregar">Agregar fecha</button>
+      </div>
+      <button class="mg-btn solid full" id="cfgGuardarAbonoFechas" style="margin-top:14px;">Guardar fechas con abono</button>
+    </div>
   </div>
 </div>
 
@@ -14648,6 +14668,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       document.getElementById('cfgSinAnticipoActivo').checked = false;
     }
     actualizarAvisoReservasPagosAmbasOff();
+    cargarAbonoFechas();
   }
   function actualizarAvisoReservasPagosAmbasOff(){
     const anticipo = document.getElementById('cfgAnticipoWebpayActivo').checked;
@@ -14663,6 +14684,77 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       await db.collection('settings').doc('negocio').set({ reservasConAnticipoWebpay, reservasSinAnticipo }, { merge:true });
       invalidarSettingsNegocio();
       showToast('Configuración de reservas y pagos actualizada');
+    }catch(e){ showToast('No se pudo guardar: ' + e.message); }
+  });
+
+  /* ---------- Abono obligatorio por fecha (22-dic, solo ADMIN) ---------- */
+  /** settings/negocio.abonoObligatorioFechas = [{ fecha:'AAAA-MM-DD', localIds:[...] }] (localIds vacío = todas las sucursales). El SERVIDOR lo aplica por la fecha del
+   *  servicio; aquí solo se edita. Una fecha pasada ya no afecta a nadie (se muestra «Vencida»); se puede quitar. */
+  let abonoFechasLista = [];
+  const ABONO_FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
+  function abonoFechaLegible(iso){
+    try{ return new Date(iso + 'T12:00:00').toLocaleDateString('es-CL', { weekday:'long', day:'numeric', month:'long', year:'numeric' }); }catch(e){ return iso; }
+  }
+  function abonoFechaEtiquetaLocal(ids){
+    return (!ids || !ids.length) ? 'Todas las sucursales' : ids.map(id=> MLSuc.nombreDe(id)).join(', ');
+  }
+  function pintarAbonoFechas(){
+    const cont = document.getElementById('cfgAbonoFechasLista'); if(!cont) return;
+    cont.textContent = '';
+    const hoy = TiempoSantiago.fechaSantiago();   // nunca toISOString() (día UTC)
+    if(!abonoFechasLista.length){
+      const vacio = document.createElement('p'); vacio.className = 'mg-note'; vacio.style.margin = '0';
+      vacio.textContent = 'No hay fechas con abono obligatorio.'; cont.appendChild(vacio); return;
+    }
+    [...abonoFechasLista].sort((a, b)=> a.fecha < b.fecha ? -1 : (a.fecha > b.fecha ? 1 : 0)).forEach(e=>{
+      const fila = document.createElement('div');
+      fila.style.cssText = 'display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 10px;border:1px solid rgba(128,128,128,.25);border-radius:10px;';
+      const txt = document.createElement('div');
+      const f = document.createElement('b'); f.textContent = abonoFechaLegible(e.fecha);
+      const l = document.createElement('div'); l.className = 'mg-note'; l.style.margin = '2px 0 0';
+      l.textContent = abonoFechaEtiquetaLocal(e.localIds) + (e.fecha < hoy ? ' · Vencida (ya no se aplica)' : (e.fecha === hoy ? ' · Hoy' : ''));
+      txt.appendChild(f); txt.appendChild(l);
+      const q = document.createElement('button'); q.type = 'button'; q.className = 'mg-btn ghost'; q.textContent = 'Quitar';
+      q.addEventListener('click', ()=>{ abonoFechasLista = abonoFechasLista.filter(x=> x !== e); pintarAbonoFechas(); });
+      fila.appendChild(txt); fila.appendChild(q); cont.appendChild(fila);
+    });
+  }
+  function pintarAbonoFechasSelectorLocal(){
+    const sel = document.getElementById('cfgAbonoFechaLocal'); if(!sel) return;
+    sel.textContent = '';
+    const todas = document.createElement('option'); todas.value = ''; todas.textContent = 'Todas las sucursales'; sel.appendChild(todas);
+    (MLSuc.propios() || []).forEach(loc=>{
+      const o = document.createElement('option'); o.value = loc.id; o.textContent = loc.nombre || loc.id; sel.appendChild(o);
+    });
+  }
+  async function cargarAbonoFechas(){
+    pintarAbonoFechasSelectorLocal();
+    try{
+      const doc = await leerSettingsNegocio(true);
+      const d = doc.exists ? doc.data() : {};
+      abonoFechasLista = (Array.isArray(d.abonoObligatorioFechas) ? d.abonoObligatorioFechas : [])
+        .filter(e=> e && typeof e.fecha === 'string' && ABONO_FECHA_RE.test(e.fecha))
+        .map(e=> ({ fecha:e.fecha, localIds:(Array.isArray(e.localIds) ? e.localIds.filter(x=> typeof x === 'string' && x) : []) }));
+    }catch(e){ abonoFechasLista = []; showToast('No se pudieron leer las fechas con abono'); }
+    pintarAbonoFechas();
+  }
+  document.getElementById('cfgAbonoFechaAgregar')?.addEventListener('click', ()=>{
+    const fecha = document.getElementById('cfgAbonoFechaNueva').value;
+    const lid = document.getElementById('cfgAbonoFechaLocal').value;
+    if(!ABONO_FECHA_RE.test(fecha)){ showToast('Elige una fecha'); return; }
+    if(fecha < TiempoSantiago.fechaSantiago()){ showToast('Esa fecha ya pasó'); return; }
+    const ids = lid ? [lid] : [];
+    if(abonoFechasLista.some(e=> e.fecha === fecha && e.localIds.join(',') === ids.join(','))){ showToast('Esa fecha ya está en la lista'); return; }
+    abonoFechasLista.push({ fecha, localIds: ids });
+    document.getElementById('cfgAbonoFechaNueva').value = '';
+    pintarAbonoFechas();
+  });
+  document.getElementById('cfgGuardarAbonoFechas')?.addEventListener('click', async ()=>{
+    if(userRole !== 'ADMIN'){ showToast('Solo Administración puede cambiar esto'); return; }
+    try{
+      await db.collection('settings').doc('negocio').set({ abonoObligatorioFechas: abonoFechasLista.map(e=> ({ fecha:e.fecha, localIds:e.localIds })) }, { merge:true });
+      invalidarSettingsNegocio();
+      showToast('Fechas con abono obligatorio actualizadas');
     }catch(e){ showToast('No se pudo guardar: ' + e.message); }
   });
 
@@ -19711,7 +19803,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     }[s.modo] || 'Max no reserva en esta sucursal');
     const detalle = (s)=> ({
       reserva_sin_anticipo:'Max puede tomar y confirmar reservas por WhatsApp, sin cobro.',
-      reserva_apagada:'Max solo informa y pasa el chat a una persona. Se enciende en Configuración → Reservas y pagos.',
+      reserva_apagada:'Max no reserva por el chat: informa y envía el enlace de la página para reservar con abono. Se cambia en Configuración → Reservas y pagos.',
       solo_informa: s.enlaceAgenda ? 'El enlace de reservas está configurado.' : 'Falta el enlace de reservas de la sucursal: Max pasará el chat a una persona.',
     }[s.modo] || 'Por WhatsApp solo se toman reservas de la sucursal con agenda propia.');
     return `<section class="wm-card" aria-labelledby="wmTPol">

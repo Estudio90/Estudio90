@@ -6473,7 +6473,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
             }),
           });
           const res = await jsonSeguro(resp);
-          if(!resp.ok && res.codigo === 'abono_requerido'){
+          if(!resp.ok && (res.codigo === 'abono_requerido' || res.codigo === 'abono_fecha_requerido')){
             // No se creó ninguna reserva: se muestra el pago con Webpay y el cliente decide continuar.
             state.exigeAbono = true;
             pagoEnCurso = false; pagoServicioRedirigiendo(false);
@@ -7733,7 +7733,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
         }),
       });
       const res = await jsonSeguro(resp);
-      if(!resp.ok && res.codigo === 'abono_requerido'){
+      if(!resp.ok && (res.codigo === 'abono_requerido' || res.codigo === 'abono_fecha_requerido')){
         chatReservaIaEnCurso = false;
         propuesta.exigeAbono = true;   // un «sí» u «ok» escrito ya va al pago, no repite el rechazo
         const abono = Number(propuesta.anticipoClp) > 0 ? Number(propuesta.anticipoClp) : Math.min(5000, Number(propuesta.precioClp) || 5000);
@@ -8052,7 +8052,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     // re-verifica la disponibilidad al crear la reserva.
     if(chatPropuestaPendiente && CHAT_CONFIRMA_REGEX.test(textoOriginal.trim())){
       const prop = chatPropuestaPendiente;
-      if(reservasSinAnticipoActiva() && !prop.exigeAbono) chatConfirmarSinAnticipoIA(prop);
+      if(reservasSinAnticipoActiva() && !prop.exigeAbono && !abonoObligatorioPorFecha(prop.fecha)) chatConfirmarSinAnticipoIA(prop);
       else chatConfirmarYPagarIA(prop);
       return;
     }
@@ -11100,6 +11100,16 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
    *  mostrar -- nunca se confía solo en esto para permitir/bloquear nada. */
   function reservasConAnticipoWebpayActiva(){ return horarioNegocio.reservasConAnticipoWebpay !== false; }
   function reservasSinAnticipoActiva(){ return horarioNegocio.reservasSinAnticipo === true; }
+  /** 22-dic (dueña): ABONO OBLIGATORIO POR FECHA (settings/negocio.abonoObligatorioFechas, lo edita solo ADMIN en el panel). Solo decide qué mostrar: el SERVIDOR es
+   *  quien lo exige al reservar (`abono_fecha_requerido`). Aquí cuentan las fechas válidas para todas las sucursales; una fecha acotada a una sucursal la resuelve el
+   *  servidor (la página responde igual con el pago del abono). */
+  function abonoObligatorioPorFecha(fecha){
+    const lista = horarioNegocio && horarioNegocio.abonoObligatorioFechas;
+    if(!Array.isArray(lista) || !fecha) return false;
+    return lista.some(e=> e && e.fecha === fecha && (!Array.isArray(e.localIds) || e.localIds.length === 0));
+  }
+  /** Marca por cliente (8-dic) O fecha con abono obligatorio (22-dic). */
+  function exigeAbonoWeb(){ return state.exigeAbono === true || abonoObligatorioPorFecha(state.fecha); }
 
   /** Decide qué tarjeta de "Método de pago" mostrar (Webpay, sin anticipo,
    *  selector entre ambas, o el bloqueo si las dos están desactivadas) y
@@ -11113,7 +11123,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     const pon = (sel, txt)=>{ const el = document.querySelector(sel); if(el) el.textContent = txt; };
     pon('#dpModoWebpayBtn', 'Pagar anticipo con Webpay');
     pon('#dpModoSinAnticipoBtn', 'Reservar sin anticipo');
-    pon('#dpAbonoAviso b', state.exigeAbono === true ? 'Para confirmar tu reserva debes realizar un abono' : '');
+    pon('#dpAbonoAviso b', state.exigeAbono === true ? 'Para confirmar tu reserva debes realizar un abono' : (abonoObligatorioPorFecha(state.fecha) ? 'Para reservar en esta fecha se requiere un abono' : ''));
     pon('#dpAnticipoCard b', webpay ? 'Pagarás el anticipo ahora con Webpay' : '');
     pon('#dpAnticipoCard p', webpay ? 'Tus datos y pago están protegidos con encriptación SSL y Transbank.' : '');
     pon('#dpSinAnticipoCard b', sin ? 'Reservarás sin pagar anticipo' : '');
@@ -11123,10 +11133,10 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
   function actualizarDisponibilidadModoReserva(){
     // «Exigir abono» (8-dic): lo decide el SERVIDOR al intentar confirmar (`abono_requerido`). Desde ahí este cliente solo ve el pago con Webpay,
     // aunque los anticipos generales estén desactivados.
-    const anticipoOk = state.exigeAbono === true || reservasConAnticipoWebpayActiva();
-    const sinAnticipoOk = state.exigeAbono !== true && reservasSinAnticipoActiva();
+    const anticipoOk = exigeAbonoWeb() || reservasConAnticipoWebpayActiva();
+    const sinAnticipoOk = !exigeAbonoWeb() && reservasSinAnticipoActiva();
     const bloqueado = !anticipoOk && !sinAnticipoOk;
-    document.getElementById('dpAbonoAviso').style.display = state.exigeAbono === true ? '' : 'none';
+    document.getElementById('dpAbonoAviso').style.display = exigeAbonoWeb() ? '' : 'none';
 
     document.getElementById('dpBloqueado').style.display = bloqueado ? '' : 'none';
     // El texto del aviso solo existe en la página cuando de verdad aplica: escrito de antemano, los lectores sin JavaScript lo daban por cierto.
@@ -11196,7 +11206,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const svc = c.servicioId ? (catalog.services || []).find(s=> s.id === c.servicioId) : null;
       let a = (svc && typeof svc.anticipo === 'number') ? svc.anticipo : ANTICIPO_POR_DEFECTO_UI;
       // Mismo criterio que el servidor (webpay.js) para quien debe abonar: un servicio sin importe usa el abono por defecto, sin pasar su precio.
-      if(state.exigeAbono === true && !(a > 0)){ const p = Number(svc && svc.priceClp) || 0; a = p > 0 ? Math.min(ANTICIPO_POR_DEFECTO_UI, p) : ANTICIPO_POR_DEFECTO_UI; }
+      if(exigeAbonoWeb() && !(a > 0)){ const p = Number(svc && svc.priceClp) || 0; a = p > 0 ? Math.min(ANTICIPO_POR_DEFECTO_UI, p) : ANTICIPO_POR_DEFECTO_UI; }
       total += a;
     }
     // Webpay con total $0 solo puede cobrarse a quien debe abonar (el servidor usa el abono por defecto): se muestra ese monto, nunca $0.
@@ -11311,7 +11321,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       btn.textContent = 'Continuar';
       btn.disabled = !state.barber;
       btn.onclick = ()=>{ goToStep(4); prefillBooking(); };
-    } else if(state.exigeAbono !== true && !reservasConAnticipoWebpayActiva() && !reservasSinAnticipoActiva()){
+    } else if(!exigeAbonoWeb() && !reservasConAnticipoWebpayActiva() && !reservasSinAnticipoActiva()){
       // Ambos interruptores desactivados -- nunca se deja al cliente
       // llegar a un botón sin salida (ver actualizarDisponibilidadModoReserva).
       svcTxt.textContent = 'Reservas no disponibles';
