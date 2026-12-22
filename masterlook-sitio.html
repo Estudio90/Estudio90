@@ -7641,20 +7641,23 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     // .reservasSinAnticipo): con él activo, el resumen no habla de anticipo
     // ni Webpay y la confirmación va por crearReservaSinAnticipo (que
     // re-verifica el interruptor Y la disponibilidad en el servidor).
-    const sinAnticipo = reservasSinAnticipoActiva();
+    // 22-dic (dueña): en una fecha con abono obligatorio el resumen muestra el abono y lleva al pago; y nunca se promete «sin ningún pago en línea».
+    const abonoFecha = !!propuesta.exigeAbono || abonoObligatorioPorFecha(propuesta.fecha);
+    const sinAnticipo = !abonoFecha && reservasSinAnticipoActiva();
+    const anticipoVisible = (abonoFecha && !(Number(propuesta.anticipoClp) > 0)) ? Math.min(5000, Number(propuesta.precioClp) || 5000).toLocaleString('es-CL') : anticipo;
     const resumen = 'Resumen de tu reserva:\n\n' +
       `Servicio: ${propuesta.servicioNombre}\n` +
       `Profesional: ${propuesta.barberoNombre || '—'}\n` +
       `Fecha: ${fmtFechaLarga(propuesta.fecha)}\n` +
       `Hora: ${propuesta.horaInicio}\n` +
       `Precio: $${precio}\n` +
-      (sinAnticipo ? '' : `Anticipo a pagar ahora: $${anticipo}\n`) + '\n' +
+      (sinAnticipo ? '' : `Anticipo a pagar ahora: $${anticipoVisible}\n`) + '\n' +
       `A nombre de: ${propuesta.nombreCompleto}\n` +
       `Celular: ${propuesta.telefono}\n` +
       `Correo: ${propuesta.correo}\n\n` +
       (sinAnticipo
-        ? '¿Están bien todos los datos? Tu hora queda confirmada de inmediato, sin ningún pago en línea.'
-        : '¿Están bien todos los datos para continuar al pago del anticipo con Webpay?');
+        ? '¿Están bien todos los datos? Tu hora queda confirmada de inmediato.'
+        : (abonoFecha ? 'Para reservar en esta fecha se requiere un abono. ' : '') + '¿Están bien todos los datos para continuar al pago del anticipo con Webpay?');
     chatAgregar('bot', resumen);
     chatChips([
       sinAnticipo
@@ -11127,7 +11130,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     pon('#dpAnticipoCard b', webpay ? 'Pagarás el anticipo ahora con Webpay' : '');
     pon('#dpAnticipoCard p', webpay ? 'Tus datos y pago están protegidos con encriptación SSL y Transbank.' : '');
     pon('#dpSinAnticipoCard b', sin ? 'Reservarás sin pagar anticipo' : '');
-    pon('#dpSinAnticipoCopy', sin ? 'Tu hora queda confirmada de inmediato, sin ningún pago en línea.' : '');
+    pon('#dpSinAnticipoCopy', sin ? 'Tu hora queda confirmada de inmediato.' : '');
     pon('#dpPolicyTexto', webpay ? 'Tu horario queda reservado exclusivamente para ti. Puedes modificar tu hora hasta 4 horas antes. Las cancelaciones tardías, inasistencias o atrasos mayores a 15 minutos pueden implicar la pérdida del anticipo. Este servicio no contempla derecho a retracto.' : '');
   }
   function actualizarDisponibilidadModoReserva(){
@@ -11239,7 +11242,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     if(el) el.textContent = money(totalAhora);
     const pctEl = document.getElementById('dpPct');
     if(pctEl) pctEl.textContent = esSinAnticipo
-      ? ((state.upsellSeleccion || []).length ? 'Solo productos agregados' : 'Sin pago en línea')
+      ? ((state.upsellSeleccion || []).length ? 'Solo productos agregados' : 'Sin anticipo')
       : (pct + '% del valor total');
 
     // Mismo dato, reflejado también en el resumen lateral (visible en todos
