@@ -1877,6 +1877,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     position:absolute;left:0;top:50%;transform:translateY(-50%);width:12px;text-align:center;
     font-family:var(--font-primary);font-size:9px;font-weight:700;color:#fff;pointer-events:none;
   }
+  /* «Sobrecupo» (tótem · Atender cliente adicional): etiqueta discreta junto al servicio. */
+  .appt-sobrecupo{display:inline-block;margin-left:5px;padding:0 5px;border:1px solid #b07a00;border-radius:7px;color:#8a5f00;background:rgba(255,255,255,.7);font-size:9px;font-weight:700;letter-spacing:.2px;line-height:14px;vertical-align:1px;}
   .appt.svc-corte{background:var(--corte-tint);} .appt.svc-corte::before{background:var(--corte);}
   .appt.svc-cejas{background:var(--cejas-tint);} .appt.svc-cejas::before{background:var(--cejas);}
   .appt.svc-onda{background:var(--onda-tint);}   .appt.svc-onda::before{background:var(--onda);}
@@ -11434,7 +11436,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       </div>
       <div class="appt-top">
         <div class="appt-client">${escapeHTML(stripEmoji(a.client))}</div>
-        <div class="appt-service">${escapeHTML(stripEmoji(a.service))}</div>
+        <div class="appt-service">${escapeHTML(stripEmoji(a.service))}${a.sobrecupo ? '<span class="appt-sobrecupo" title="Sobrecupo">Sobrecupo</span>' : ''}</div>
         <div class="appt-time">${escapeHTML(s)}–${escapeHTML(e)}</div>
       </div>
     `;
@@ -12232,6 +12234,9 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       // notaCliente (lo que NOSOTROS le escribimos a él) y de notaAdmin
       // (interno, nunca lo ve el cliente).
       comentarioCliente: r.comentarioCliente || '',
+      // «Sobrecupo» del tótem: etiqueta y quién lo autorizó (solo lectura; lo escribe el servidor al crearla).
+      sobrecupo: r.sobrecupo === true,
+      sobrecupoPor: r.sobrecupo === true ? ((cfgBarberos.find(x=> x.id === r.sobrecupoAutorizadoPor) || {}).name || '') : '',
     };
   }
 
@@ -12240,7 +12245,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     return [
       a.col, a.start && a.start.join(':'), a.end && a.end.join(':'),
       a.service, a.status, a.barber, a.client, a.price, a.abono,
-      a.depositoPagado, a.pagado, a.notaAdmin, a.type,
+      a.depositoPagado, a.pagado, a.notaAdmin, a.type, a.sobrecupo,
     ].join('|');
   }
 
@@ -20217,7 +20222,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       /* 29-oct: la ubicación se ve como en WhatsApp: mapa arriba, nombre del lugar en negrita, dirección subrayada (abre Google Maps) y la hora. El texto guardado trae «nombre, dirección»: lo anterior a la primera coma es el nombre. */
       const partes = lugar.split(/,\s+/); const nombreL = partes.length > 1 ? partes[0] : lugar; const dirL = partes.length > 1 ? partes.slice(1).join(', ') : '';
       const linea = dirL || (nombreL ? '' : lat.toFixed(6) + ', ' + lng.toFixed(6));
-      return `${sep}<div class="wx-b ${clase} wx-ficha wx-ubic" data-wx-k="${k}"><a class="wx-mapa" href="${escapeHTML(enlace)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir la ubicación en Google Maps">${wxMapaTeselas(lat, lng)}<svg class="wx-mapa-pin" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.3 0 11.8 0 20.6 12 32 12 32s12-11.4 12-20.2C24 5.3 18.6 0 12 0z" fill="#1A1815"/><circle cx="12" cy="11.5" r="4.2" fill="#fff"/></svg></a>${nombreL ? `<div class="wx-ubic-n">${escapeHTML(nombreL)}</div>` : ''}${linea ? `<a class="wx-ubic-d" href="${escapeHTML(enlace)}" target="_blank" rel="noopener noreferrer">${escapeHTML(linea)}</a>` : ''}<span class="wx-t">${hora}</span></div>`;
+      return `${sep}<div class="wx-b ${clase} wx-ficha wx-ubic" data-wx-k="${k}"><a class="wx-mapa" href="${urlSegura(enlace)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir la ubicación en Google Maps">${wxMapaTeselas(lat, lng)}<svg class="wx-mapa-pin" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.3 0 11.8 0 20.6 12 32 12 32s12-11.4 12-20.2C24 5.3 18.6 0 12 0z" fill="#1A1815"/><circle cx="12" cy="11.5" r="4.2" fill="#fff"/></svg></a>${nombreL ? `<div class="wx-ubic-n">${escapeHTML(nombreL)}</div>` : ''}${linea ? `<a class="wx-ubic-d" href="${urlSegura(enlace)}" target="_blank" rel="noopener noreferrer">${escapeHTML(linea)}</a>` : ''}<span class="wx-t">${hora}</span></div>`;
     }
     if(m.tipo === 'contacts'){
       const cuerpo = (/contactos?:\s*(.*?)\]?\s*$/.exec(m.texto) || [])[1];
@@ -20236,7 +20241,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     /* 29-oct: un STICKER ya guardado se ve como en WhatsApp: solo la imagen y la hora, sin burbuja, sin «Imagen recibida», sin nombre de archivo ni texto de marcador. Mientras carga, un cuadro tenue; si falla, el botón de siempre. */
     if(m.tipo === 'sticker' && m.media && m.media.estado === 'listo' && WV_RE_ARCHIVO.test(String(m.media.archivo || ''))){
       const urlSt = WV.urls.get(m.k);
-      const cuerpoSt = urlSt ? `<img class="wv-media wv-sticker" alt="Sticker enviado por el cliente" src="${escapeHTML(urlSt)}">` : (WV.errores.get(m.k) ? wvVisorHTML(m) : '<span class="wv-sticker-ph" role="img" aria-label="Cargando sticker"></span>');
+      const cuerpoSt = urlSt ? `<img class="wv-media wv-sticker" alt="Sticker enviado por el cliente" src="${urlSegura(urlSt)}">` : (WV.errores.get(m.k) ? wvVisorHTML(m) : '<span class="wv-sticker-ph" role="img" aria-label="Cargando sticker"></span>');
       return { dia, html:`${sep}<div class="wx-b wx-sticker ${clase}" data-wx-k="${escapeHTML(m.k)}">${cuerpoSt}<span class="wx-t">${escapeHTML(wcHora(m.ts))}</span></div>` };
     }
     /* 29-oct: UBICACIÓN y CONTACTO que envía el cliente se ven como tarjetas (como WhatsApp): lugar, coordenadas y enlace a Google Maps; nombre, número y «Copiar número». Se arman con el texto que ya guarda el sistema; si no se reconoce, se ve el mensaje de siempre. */
@@ -20641,7 +20646,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     const a = WX.adjunto;
     const abajo = wxEstaAbajo();
     if(!a || a.conv !== WC.idAbierto){ if(!t.hidden){ t.hidden = true; t.innerHTML = ''; } return; }
-    const ico = a.tipo === 'image' && a.url ? `<img src="${escapeHTML(a.url)}" alt="">` : `<span class="wx-adj-ico">${a.tipo === 'video' ? WX_ICON.video : WX_ICON.doc}</span>`;
+    const ico = a.tipo === 'image' && a.url ? `<img src="${urlSegura(a.url)}" alt="">` : `<span class="wx-adj-ico">${a.tipo === 'video' ? WX_ICON.video : WX_ICON.doc}</span>`;
     const est = WX.enviando ? 'Enviando… ' + a.progreso + '%' : wxTamano(a.bytes) + ' · ' + ({ image:'Foto', video:'Video', document:'Documento' }[a.tipo]);
     t.hidden = false;
     t.innerHTML = `${ico}<span class="wx-adj-tx"><b>${escapeHTML(a.nombre)}</b><small id="wxAdjEst">${escapeHTML(est)}</small>${WX.enviando ? `<span class="wx-adj-barra"><i id="wxAdjBarra" style="width:${a.progreso}%"></i></span>` : ''}</span><button class="wx-adj-x" type="button" data-wm-accion="wx-quitar-adjunto" aria-label="Quitar archivo"${WX.enviando ? ' disabled' : ''}>${WX_ICON.cerrar}</button>`;
@@ -20803,7 +20808,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const url = WVZ.audios.get(k);
       const abriendo = WVZ.abriendo.has(k);
       const control = url
-        ? `<audio controls preload="auto" src="${escapeHTML(url)}"></audio>`
+        ? `<audio controls preload="auto" src="${urlSegura(url)}"></audio>`
         : `<button class="wm-btn wm-btn-suave" type="button" data-wm-accion="wvz-escuchar" data-wvz-prov="${escapeHTML(prov)}" data-wvz-voz="${escapeHTML(v.voz)}" data-wvz-id="${escapeHTML(m.id)}"${abriendo ? ' disabled' : ''}>${escapeHTML(abriendo ? 'Abriendo…' : 'Escuchar')}</button>`;
       return `<div class="wvz-m"><b>${escapeHTML(m.titulo)}</b><span>«${escapeHTML(m.texto)}»</span>${control}<small>${escapeHTML(String(m.segundos).replace('.', ',') + ' s')}</small></div>`;
     }).join('');
@@ -20885,8 +20890,8 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const ogg = /\.ogg$/i.test(String(m.media.archivo));
       const puede = !ogg || document.createElement('audio').canPlayType('audio/ogg; codecs=opus') !== '';
       control = puede
-        ? `<audio class="wv-audio" data-wk="${escapeHTML(k)}" controls preload="auto" src="${escapeHTML(url)}"></audio>`
-        : `<a class="wm-btn wm-btn-suave wv-btn" href="${escapeHTML(url)}" download="nota-de-voz.ogg">Descargar nota de voz</a><p class="wv-err">Este navegador no reproduce este formato de audio; descárgalo para escucharlo.</p>`;
+        ? `<audio class="wv-audio" data-wk="${escapeHTML(k)}" controls preload="auto" src="${urlSegura(url)}"></audio>`
+        : `<a class="wm-btn wm-btn-suave wv-btn" href="${urlSegura(url)}" download="nota-de-voz.ogg">Descargar nota de voz</a><p class="wv-err">Este navegador no reproduce este formato de audio; descárgalo para escucharlo.</p>`;
     }else{
       const cargando = WV.cargando.has(k); const err = WV.errores.get(k);
       control = `<button class="wm-btn wm-btn-suave wv-btn" type="button" data-wm-accion="wv-ver" data-wc-k="${escapeHTML(k)}"${cargando ? ' disabled' : ''}>${escapeHTML(cargando ? 'Abriendo…' : 'Escuchar' + dur)}</button>${err ? `<p class="wv-err">${escapeHTML(err)}</p>` : ''}`;
@@ -20932,7 +20937,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     if(!e || WXV.conv !== WC.idAbierto){ if(!b.hidden){ b.hidden = true; b.innerHTML = ''; } if(comp) comp.hidden = false; return; }
     if(comp) comp.hidden = true; b.hidden = false;
     if(e === 'grabando') b.innerHTML = `<button class="wx-vb" type="button" data-wm-accion="wxv-descartar" aria-label="Descartar la grabación">${WX_ICON.basura}</button><span class="wx-vrec" role="status"><i></i><b id="wxvT">${escapeHTML(wxvTiempo(WXV.seg))}</b><small>Grabando…</small></span><button class="wx-env" type="button" data-wm-accion="wxv-detener" aria-label="Detener la grabación">${WX_ICON.detener}</button>`;
-    else if(e === 'listo') b.innerHTML = `<button class="wx-vb" type="button" data-wm-accion="wxv-descartar" aria-label="Descartar la grabación">${WX_ICON.basura}</button><audio class="wx-vprev" controls preload="metadata" src="${escapeHTML(WXV.url || '')}"></audio><button class="wx-env" type="button" data-wm-accion="wxv-enviar" aria-label="Enviar la nota de voz">${WX_ICON.enviar}</button>`;
+    else if(e === 'listo') b.innerHTML = `<button class="wx-vb" type="button" data-wm-accion="wxv-descartar" aria-label="Descartar la grabación">${WX_ICON.basura}</button><audio class="wx-vprev" controls preload="metadata" src="${urlSegura(WXV.url || '')}"></audio><button class="wx-env" type="button" data-wm-accion="wxv-enviar" aria-label="Enviar la nota de voz">${WX_ICON.enviar}</button>`;
     else b.innerHTML = `<span class="wx-vrec" role="status"><b>Enviando nota de voz…</b></span><span class="wx-vbarra"><i id="wxvBarra" style="width:${WXV.progreso}%"></i></span>`;
   }
   function wxvLimpiar(silencioso){
@@ -21029,7 +21034,7 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     const p = WVZ.prueba;
     const prueba = !p ? '' : (p.error
       ? `<div class="wvz-prueba"><b>La prueba falló.</b> ${escapeHTML(p.error)}</div>`
-      : `<div class="wvz-prueba"><b>Prueba correcta.</b> Dijo: «${escapeHTML(p.esperado)}». Transcribió: «${escapeHTML(p.transcripcion)}». Formato enviado al transcriptor: ${escapeHTML(String(p.formatoUsado || ''))} · ${escapeHTML(String(p.segundos || ''))} s · costo ${escapeHTML(wvzUsd(p.costoUsd))}.${p.url ? `<audio controls src="${escapeHTML(p.url)}"></audio>` : ''}</div>`);
+      : `<div class="wvz-prueba"><b>Prueba correcta.</b> Dijo: «${escapeHTML(p.esperado)}». Transcribió: «${escapeHTML(p.transcripcion)}». Formato enviado al transcriptor: ${escapeHTML(String(p.formatoUsado || ''))} · ${escapeHTML(String(p.segundos || ''))} s · costo ${escapeHTML(wvzUsd(p.costoUsd))}.${p.url ? `<audio controls src="${urlSegura(p.url)}"></audio>` : ''}</div>`);
     return `<section class="wvz-cfg" aria-label="MAX responde con voz">
       <div class="wvz-cfg-cab"><div><h2>MAX responde con voz</h2><p>Voz elegida: <b>Achird</b> (Google Chirp 3 HD). Los audios de los clientes se transcriben con OpenAI (gpt-transcribe). MAX solo habla cuando el cliente envía una nota de voz y su respuesta es corta; si el cliente escribe, responde por texto, y si pide texto se respeta. Si una persona toma el chat, MAX no habla.</p></div>
         <button class="wm-btn ${c.activa ? 'wm-btn-suave' : 'wm-btn-tinta'}" type="button" data-wm-accion="wvz-activar"${WVZ.enCurso ? ' disabled' : ''}>${escapeHTML(c.activa ? 'Apagar la voz' : 'Encender la voz')}</button></div>
@@ -21821,12 +21826,12 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
     if(m.media.tipo === 'audio') return wvAudioHTML(m, url);
     if(url && esDoc){
       const nombre = String(m.media.nombre || 'documento');
-      return `<span class="wv-doc">${/\.(pdf|txt)$/i.test(String(a)) ? `<a class="wm-btn wm-btn-suave wv-btn" href="${escapeHTML(url)}" target="_blank" rel="noopener">Abrir</a>` : ''}<a class="wm-btn wm-btn-suave wv-btn" href="${escapeHTML(url)}" download="${escapeHTML(nombre)}">Descargar</a></span>`;
+      return `<span class="wv-doc">${/\.(pdf|txt)$/i.test(String(a)) ? `<a class="wm-btn wm-btn-suave wv-btn" href="${urlSegura(url)}" target="_blank" rel="noopener">Abrir</a>` : ''}<a class="wm-btn wm-btn-suave wv-btn" href="${urlSegura(url)}" download="${escapeHTML(nombre)}">Descargar</a></span>`;
     }
     if(url){
       return esVideo
-        ? `<video class="wv-media" controls playsinline preload="metadata" src="${escapeHTML(url)}"></video>`
-        : `<img class="wv-media${m.tipo === 'sticker' ? ' wv-sticker' : ''}" alt="${m.tipo === 'sticker' ? 'Sticker enviado por el cliente' : 'Imagen enviada por el cliente'}" src="${escapeHTML(url)}">`;
+        ? `<video class="wv-media" controls playsinline preload="metadata" src="${urlSegura(url)}"></video>`
+        : `<img class="wv-media${m.tipo === 'sticker' ? ' wv-sticker' : ''}" alt="${m.tipo === 'sticker' ? 'Sticker enviado por el cliente' : 'Imagen enviada por el cliente'}" src="${urlSegura(url)}">`;
     }
     const cargando = WV.cargando.has(m.k);
     const err = WV.errores.get(m.k);
@@ -31468,8 +31473,9 @@ window.MLTel = window.MLTel || { montar:function(){}, limpiar:function(i){ if(i)
       const u = a.origenUtm || {};
       const partes = [u.utm_source, u.utm_medium, u.utm_campaign].filter(Boolean);
       if(!partes.length && a.gclid) partes.push('google ads (gclid)');
-      og.style.display = partes.length ? '' : 'none';
-      og.textContent = partes.length ? ('Origen: ' + partes.join(' · ')) : '';
+      const sobre = a.sobrecupo ? ('Sobrecupo' + (a.sobrecupoPor ? ' · autorizado por ' + a.sobrecupoPor : '')) : '';
+      og.style.display = (partes.length || sobre) ? '' : 'none';
+      og.textContent = [sobre, partes.length ? ('Origen: ' + partes.join(' · ')) : ''].filter(Boolean).join(' — ');
     }catch(e){}
 
     document.getElementById('dNota').value = a.notaAdmin || '';
